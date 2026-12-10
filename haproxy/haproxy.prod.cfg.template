@@ -1,0 +1,48 @@
+global
+    log stdout format raw local0
+    maxconn 2000
+    nbthread 2
+
+defaults
+    log global
+    mode tcp
+    option tcplog
+    timeout connect 5s
+    timeout client 30m
+    timeout server 30m
+    timeout check 5s
+    default-server inter 2s fall 2 rise 2
+    option clitcpka
+    option srvtcpka
+
+frontend stats
+    mode http
+    bind *:7000
+    stats auth ${HAPROXY_STATS_USERNAME}:${HAPROXY_STATS_PASSWORD}
+    stats enable
+    stats uri /
+    stats refresh 5s
+    http-request use-service prometheus-exporter if { path /metrics }
+
+frontend pg_write_front
+    bind *:5432
+    default_backend pg_write_back
+
+backend pg_write_back
+    option httpchk GET /primary
+    http-check send hdr Authorization "Basic ${PATRONI_RESTAPI_AUTH}"
+    http-check expect status 200
+    server primary ${PG_PRIMARY_ADDR}:${PG_PRIMARY_DB_PORT} check port ${PG_PRIMARY_PATRONI_PORT}
+    server standby ${PG_STANDBY_ADDR}:${PG_STANDBY_DB_PORT} check port ${PG_STANDBY_PATRONI_PORT}
+
+frontend pg_read_front
+    bind *:5433
+    default_backend pg_read_back
+
+backend pg_read_back
+    balance roundrobin
+    option httpchk GET /replica
+    http-check send hdr Authorization "Basic ${PATRONI_RESTAPI_AUTH}"
+    http-check expect status 200
+    server standby ${PG_STANDBY_ADDR}:${PG_STANDBY_DB_PORT} check port ${PG_STANDBY_PATRONI_PORT}
+    server primary ${PG_PRIMARY_ADDR}:${PG_PRIMARY_DB_PORT} check port ${PG_PRIMARY_PATRONI_PORT} backup

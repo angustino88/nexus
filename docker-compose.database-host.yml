@@ -1,0 +1,182 @@
+name: ${COMPOSE_PROJECT}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+    tag: "{{.Name}}"
+
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.15
+    restart: unless-stopped
+    logging: *default-logging
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - /usr/local/bin/etcd
+      - --name=${ETCD_NAME}
+      - --data-dir=/etcd-data
+      - --advertise-client-urls=https://${ETCD_ADVERTISE_ADDR}:2379
+      - --listen-client-urls=https://0.0.0.0:2379
+      - --listen-metrics-urls=https://0.0.0.0:2381
+      - --enable-grpc-gateway
+      - --enable-v2=false
+      - --initial-advertise-peer-urls=https://${ETCD_ADVERTISE_ADDR}:2380
+      - --listen-peer-urls=https://0.0.0.0:2380
+      - --initial-cluster=${ETCD_INITIAL_CLUSTER}
+      - --initial-cluster-state=${ETCD_INITIAL_CLUSTER_STATE}
+      - --initial-cluster-token=${ETCD_INITIAL_CLUSTER_TOKEN}
+      - --auto-compaction-mode=periodic
+      - --auto-compaction-retention=${ETCD_AUTO_COMPACTION_RETENTION:-1h}
+      - --quota-backend-bytes=${ETCD_BACKEND_QUOTA_BYTES:-8589934592}
+      - --experimental-initial-corrupt-check=true
+      - --host-whitelist=${ETCD_NAME},localhost,127.0.0.1,${ETCD_ADVERTISE_ADDR}
+      - --cors=
+      - --cert-file=/etc/etcd/tls/server.crt
+      - --key-file=/etc/etcd/tls/server.key
+      - --client-cert-auth=true
+      - --trusted-ca-file=/etc/etcd/tls/ca.crt
+      - --peer-cert-file=/etc/etcd/tls/server.crt
+      - --peer-key-file=/etc/etcd/tls/server.key
+      - --peer-client-cert-auth=true
+      - --peer-trusted-ca-file=/etc/etcd/tls/ca.crt
+    mem_limit: ${ETCD_MEM_LIMIT:-256m}
+    cpus: ${ETCD_CPU_LIMIT:-0.25}
+    ports:
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${ETCD_CLIENT_PORT:-2379}:2379"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${ETCD_PEER_PORT:-2380}:2380"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${ETCD_METRICS_PORT:-2381}:2381"
+    volumes:
+      - etcd_data:/etcd-data
+      - ./tls/etcd/${ETCD_NAME}:/etc/etcd/tls:ro
+
+  postgres:
+    build:
+      context: ./patroni
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
+    logging: *default-logging
+    shm_size: "1gb"
+    mem_limit: ${POSTGRES_MEM_LIMIT}
+    cpus: ${POSTGRES_CPU_LIMIT}
+    depends_on:
+      - etcd
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_CLIENT_CIDR: ${POSTGRES_CLIENT_CIDR:?Set POSTGRES_CLIENT_CIDR}
+      POSTGRES_DOCKER_CIDR: ${POSTGRES_DOCKER_CIDR:-172.16.0.0/12}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
+      PG_EXPORTER_PASSWORD: ${PG_EXPORTER_PASSWORD}
+      POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
+      POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
+      PATRONI_NAME: ${PATRONI_NAME}
+      PATRONI_CONNECT_ADDRESS: ${PATRONI_CONNECT_ADDRESS}
+      DCS_TYPE: etcd
+      DCS_HOSTS: ${PATRONI_ETCD_HOSTS}
+      PATRONI_NOFAILOVER: ${PATRONI_NOFAILOVER}
+      PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD}
+      PGBACKREST_STANZA: ${PGBACKREST_STANZA}
+      PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST}
+      PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER}
+      PGBACKREST_REPO1_PATH: ${PGBACKREST_REPO1_PATH}
+      PGBACKREST_REPO1_HOST_PORT: ${PGBACKREST_REPO1_HOST_PORT}
+      NO_PROXY: "localhost,127.0.0.1,127.*,etcd,postgres,haproxy,pgbouncer,postgres-exporter,pgbouncer-exporter"
+      no_proxy: "localhost,127.0.0.1,127.*,etcd,postgres,haproxy,pgbouncer,postgres-exporter,pgbouncer-exporter"
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+    ports:
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${POSTGRES_PORT}:5432"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PATRONI_PORT}:8008"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./backup:/var/lib/pgbackrest
+      - ./pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      - ./pgbackrest/known_hosts:/etc/ssh/ssh_known_hosts:ro
+      - ./pgbackrest/ssh:/var/lib/postgresql/.ssh:ro
+      - ./scripts:/scripts:ro
+      - ./patroni/patroni.yml:/etc/patroni/patroni.yml.template:ro
+      - ./tls/etcd/patroni:/run/etcd-tls-source:ro
+
+  haproxy:
+    build:
+      context: .
+      dockerfile: haproxy/Dockerfile.prod
+    restart: unless-stopped
+    mem_limit: ${HAPROXY_MEM_LIMIT:-256m}
+    cpus: ${HAPROXY_CPU_LIMIT:-0.5}
+    logging: *default-logging
+    depends_on:
+      - postgres
+    environment:
+      PG_PRIMARY_ADDR: ${PG_PRIMARY_ADDR}
+      PG_PRIMARY_DB_PORT: ${PG_PRIMARY_DB_PORT}
+      PG_PRIMARY_PATRONI_PORT: ${PG_PRIMARY_PATRONI_PORT}
+      PG_STANDBY_ADDR: ${PG_STANDBY_ADDR}
+      PG_STANDBY_DB_PORT: ${PG_STANDBY_DB_PORT}
+      PG_STANDBY_PATRONI_PORT: ${PG_STANDBY_PATRONI_PORT}
+      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
+      HAPROXY_STATS_USERNAME: ${HAPROXY_STATS_USERNAME:-ops}
+      HAPROXY_STATS_PASSWORD: ${HAPROXY_STATS_PASSWORD:?Set HAPROXY_STATS_PASSWORD}
+    ports:
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${HAPROXY_WRITE_PORT}:5432"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${HAPROXY_READ_PORT}:5433"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${HAPROXY_STATS_PORT}:7000"
+    volumes:
+      - ./haproxy/haproxy.prod.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+
+  pgbouncer:
+    build:
+      context: ./pgbouncer
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      - haproxy
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
+      PGBOUNCER_ADMIN_PASSWORD: ${PGBOUNCER_ADMIN_PASSWORD:?Set PGBOUNCER_ADMIN_PASSWORD}
+      PGBOUNCER_EXPORTER_PASSWORD: ${PGBOUNCER_EXPORTER_PASSWORD}
+      PGBOUNCER_BACKEND_HOST: haproxy
+      PGBOUNCER_MAX_CLIENT_CONN: ${PGBOUNCER_MAX_CLIENT_CONN:-1000}
+      PGBOUNCER_DEFAULT_POOL_SIZE: ${PGBOUNCER_DEFAULT_POOL_SIZE:-25}
+      PGBOUNCER_RESERVE_POOL_SIZE: ${PGBOUNCER_RESERVE_POOL_SIZE:-5}
+    ports:
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PGBOUNCER_PORT}:6432"
+    volumes:
+      - ./pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./pgbouncer/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.20.1
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      - postgres
+    environment:
+      DATA_SOURCE_NAME: "postgresql://postgres_exporter:${PG_EXPORTER_PASSWORD}@postgres:5432/postgres?sslmode=disable"
+    ports:
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${POSTGRES_EXPORTER_PORT}:9187"
+
+  pgbouncer-exporter:
+    image: quay.io/prometheuscommunity/pgbouncer-exporter:v0.12.1
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      - pgbouncer
+    environment:
+      PGBOUNCER_EXPORTER_CONNECTION_STRING: "postgres://pgbouncer_exporter:${PGBOUNCER_EXPORTER_PASSWORD}@pgbouncer:6432/pgbouncer?sslmode=disable"
+    ports:
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PGBOUNCER_EXPORTER_PORT}:9127"
+
+volumes:
+  etcd_data:
+  postgres_data:

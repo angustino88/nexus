@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+psql=(psql --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1)
+
+# Passwords travel as psql variables and are quoted with format(%L), so a
+# quote or backslash in them cannot break (or inject into) the SQL.
+"${psql[@]}" \
+  -v app_pw="${APP_USER_PASSWORD}" \
+  -v exporter_pw="${PG_EXPORTER_PASSWORD}" <<'SQL'
+-- Extensions
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+CREATE EXTENSION IF NOT EXISTS pg_buffercache;
+
+-- Application role hierarchy
+SELECT 'CREATE ROLE app_role NOLOGIN'
+  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_role')
+\gexec
+SELECT 'CREATE ROLE app_readonly NOLOGIN'
+  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_readonly')
+\gexec
+SELECT format('CREATE ROLE appuser LOGIN PASSWORD %L CONNECTION LIMIT 100', :'app_pw')
+  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'appuser')
+\gexec
+SELECT format('ALTER ROLE appuser PASSWORD %L', :'app_pw')
+\gexec
+SELECT format('CREATE ROLE postgres_exporter LOGIN PASSWORD %L', :'exporter_pw')
+  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres_exporter')
+\gexec
+SELECT format('ALTER ROLE postgres_exporter PASSWORD %L', :'exporter_pw')
+\gexec
+
+-- Grant role memberships
+GRANT app_role TO appuser;
+GRANT app_readonly TO appuser;
+
+-- Application database (idempotent)
+SELECT 'CREATE DATABASE appdb OWNER app_role'
+  WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'appdb')
+\gexec
+
+-- Connect to appdb for schema setup
+\connect appdb
+
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+
+CREATE SCHEMA IF NOT EXISTS app AUTHORIZATION app_role;
+
+-- Read-write privileges for app_role members
+GRANT USAGE ON SCHEMA app TO app_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA app TO app_role;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA app TO app_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA app
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA app
+  GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO app_role;
+
+-- Read-only role for replicas / analytics
+GRANT USAGE ON SCHEMA app TO app_readonly;
+GRANT SELECT ON ALL TABLES IN SCHEMA app TO app_readonly;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA app
+  GRANT SELECT ON TABLES TO app_readonly;
+
+-- Monitoring
+GRANT pg_monitor TO postgres_exporter;
+
+-- Revoke public schema usage from PUBLIC (PG18 best practice)
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SQL
+
+# PgBouncer auth_query support: PgBouncer logs in as pgbouncer_auth and calls
+# pgbouncer.get_auth() to fetch a user's SCRAM secret, so new roles work
+# through PgBouncer without editing userlist.txt. Enabled when
+# PGBOUNCER_AUTH_PASSWORD is set.
+if [ -n "${PGBOUNCER_AUTH_PASSWORD:-}" ]; then
+  "${psql[@]}" -v auth_pw="${PGBOUNCER_AUTH_PASSWORD}" <<'SQL'
+SELECT format('CREATE ROLE pgbouncer_auth LOGIN PASSWORD %L', :'auth_pw')
+  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgbouncer_auth')
+\gexec
+SELECT format('ALTER ROLE pgbouncer_auth LOGIN PASSWORD %L', :'auth_pw')
+\gexec
+
+CREATE SCHEMA IF NOT EXISTS pgbouncer AUTHORIZATION postgres;
+CREATE OR REPLACE FUNCTION pgbouncer.get_auth(p_usename text)
+RETURNS TABLE (usename name, passwd text)
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
+  SELECT rolname, rolpassword
+  FROM pg_authid
+  WHERE rolname = p_usename
+    AND rolcanlogin
+    AND (rolvaliduntil IS NULL OR rolvaliduntil > now());
+$$;
+REVOKE ALL ON SCHEMA pgbouncer FROM PUBLIC;
+REVOKE ALL ON FUNCTION pgbouncer.get_auth(text) FROM PUBLIC;
+GRANT USAGE ON SCHEMA pgbouncer TO pgbouncer_auth;
+GRANT EXECUTE ON FUNCTION pgbouncer.get_auth(text) TO pgbouncer_auth;
+SQL
+fi

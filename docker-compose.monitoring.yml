@@ -1,0 +1,69 @@
+name: ${COMPOSE_PROJECT}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+    tag: "{{.Name}}"
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.14.0
+    restart: unless-stopped
+    logging: *default-logging
+    extra_hosts:
+      - "primary-host:${PRIMARY_HOST}"
+      - "standby-host:${STANDBY_HOST}"
+      - "witness-host:${WITNESS_HOST}"
+    environment:
+      PRIMARY_POSTGRES_EXPORTER_PORT: ${PRIMARY_POSTGRES_EXPORTER_PORT}
+      STANDBY_POSTGRES_EXPORTER_PORT: ${STANDBY_POSTGRES_EXPORTER_PORT}
+      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
+    ports:
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PROMETHEUS_PORT}:9090"
+    volumes:
+      - ./prometheus/prometheus.database-host.yml:/etc/prometheus/prometheus.template.yml:ro
+      - ./prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - monitoring_prometheus_data:/prometheus
+      - ./tls/etcd/prometheus:/run/etcd-tls-source:ro
+      - ./tls/etcd/ca/ca.crt:/run/etcd-ca/ca.crt:ro
+    entrypoint:
+      - /bin/sh
+      - -ec
+    command:
+      - >-
+        sed
+        -e "s/__PRIMARY_POSTGRES_EXPORTER_PORT__/$${PRIMARY_POSTGRES_EXPORTER_PORT}/g"
+        -e "s/__STANDBY_POSTGRES_EXPORTER_PORT__/$${STANDBY_POSTGRES_EXPORTER_PORT}/g"
+        -e "s|__PATRONI_RESTAPI_USERNAME__|$${PATRONI_RESTAPI_USERNAME}|g"
+        -e "s|__PATRONI_RESTAPI_PASSWORD__|$${PATRONI_RESTAPI_PASSWORD}|g"
+        /etc/prometheus/prometheus.template.yml > /tmp/prometheus.yml
+        && install -d -o 65534 -g 65534 -m 0700 /tmp/etcd-tls /tmp/etcd-ca
+        && install -o 65534 -g 65534 -m 0600 /run/etcd-tls-source/client.key /tmp/etcd-tls/client.key
+        && install -o 65534 -g 65534 -m 0644 /run/etcd-tls-source/client.crt /tmp/etcd-tls/client.crt
+        && install -o 65534 -g 65534 -m 0644 /run/etcd-ca/ca.crt /tmp/etcd-ca/ca.crt
+        && exec /bin/prometheus --config.file=/tmp/prometheus.yml --storage.tsdb.path=/prometheus
+
+  grafana:
+    image: grafana/grafana:12.3.11
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      - prometheus
+    ports:
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${GRAFANA_PORT}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
+      NO_PROXY: "localhost,127.0.0.1,prometheus,grafana"
+      no_proxy: "localhost,127.0.0.1,prometheus,grafana"
+    volumes:
+      - monitoring_grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+volumes:
+  monitoring_prometheus_data:
+  monitoring_grafana_data:

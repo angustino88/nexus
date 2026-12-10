@@ -1,0 +1,359 @@
+name: ${COMPOSE_PROJECT}
+
+services:
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.15
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd0
+      - --data-dir=/etcd-data
+      - --advertise-client-urls=https://etcd:2379
+      - --listen-client-urls=https://0.0.0.0:2379
+      - --listen-metrics-urls=https://0.0.0.0:2381
+      - --enable-grpc-gateway
+      - --enable-v2=false
+      - --client-cert-auth=true
+      - --trusted-ca-file=/etc/etcd/tls/ca.crt
+      - --initial-advertise-peer-urls=https://etcd:2380
+      - --listen-peer-urls=https://0.0.0.0:2380
+      - --initial-cluster=etcd0=https://etcd:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=pg-nexus
+      - --auto-compaction-mode=periodic
+      - --auto-compaction-retention=1h
+      - --quota-backend-bytes=8589934592
+      - --experimental-initial-corrupt-check=true
+      - --host-whitelist=etcd,localhost,127.0.0.1
+      - --cert-file=/etc/etcd/tls/server.crt
+      - --key-file=/etc/etcd/tls/server.key
+      - --peer-cert-file=/etc/etcd/tls/server.crt
+      - --peer-key-file=/etc/etcd/tls/server.key
+      - --peer-client-cert-auth=true
+      - --peer-trusted-ca-file=/etc/etcd/tls/ca.crt
+    environment:
+      # Docker Desktop injects the host's HTTP(S)_PROXY into containers. etcd's
+      # grpc-gateway dials its own listener (0.0.0.0:2379) and would go through
+      # that proxy, which answers 503. Keep all etcd traffic local.
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      NO_PROXY: "*"
+      no_proxy: "*"
+    mem_limit: ${ETCD_MEM_LIMIT:-256m}
+    cpus: ${ETCD_CPU_LIMIT:-1}
+    volumes:
+      - etcd_data:/etcd-data
+      - ./tls/etcd/etcd:/etc/etcd/tls:ro
+    healthcheck:
+      # etcd 3.5 images are distroless (no /bin/sh), so CMD-SHELL always fails.
+      test:
+        - CMD
+        - /usr/local/bin/etcdctl
+        - --endpoints=https://127.0.0.1:2379
+        - --cacert=/etc/etcd/tls/ca.crt
+        - --cert=/etc/etcd/tls/server.crt
+        - --key=/etc/etcd/tls/server.key
+        - --command-timeout=3s
+        - endpoint
+        - health
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+
+  postgres:
+    build:
+      context: ./patroni
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
+    shm_size: "1gb"
+    mem_limit: ${POSTGRES_MEM_LIMIT:-4g}
+    cpus: ${POSTGRES_CPU_LIMIT:-2}
+    depends_on:
+      etcd:
+        condition: service_healthy
+
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
+      PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-}
+      PG_EXPORTER_PASSWORD: ${PG_EXPORTER_PASSWORD}
+      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:-}
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:-}
+      POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
+      POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+      PATRONI_NAME: postgres
+      PATRONI_CONNECT_ADDRESS: postgres
+      DCS_TYPE: etcd3
+      PG_ARCHIVE_MODE: ${PG_ARCHIVE_MODE:-off}
+      DCS_HOSTS: etcd:2379
+      PATRONI_NOFAILOVER: false
+      PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD}
+      NO_PROXY: "localhost,127.0.0.1,etcd,postgres,postgres-replica"
+      no_proxy: "localhost,127.0.0.1,etcd,postgres,postgres-replica"
+      PGBACKREST_STANZA: ${PGBACKREST_STANZA}
+      PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
+      PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER}
+      PGBACKREST_REPO1_PATH: ${PGBACKREST_REPO1_PATH}
+      PGBACKREST_REPO1_HOST_PORT: ${PGBACKREST_REPO1_HOST_PORT}
+
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT}:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./tls/etcd/patroni:/run/etcd-tls-source:ro
+      - ./backup:/var/lib/pgbackrest
+      - ./pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      - ./pgbackrest/known_hosts:/etc/ssh/ssh_known_hosts:ro
+      - ./pgbackrest/ssh:/var/lib/postgresql/.ssh:ro
+      - ./scripts:/scripts:ro
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U postgres -d ${POSTGRES_DB}"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+      start_interval: 2s
+
+  postgres-replica:
+    profiles: ["replica"]
+    build:
+      context: ./patroni
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
+    shm_size: "1gb"
+    mem_limit: ${POSTGRES_MEM_LIMIT:-4g}
+    cpus: ${POSTGRES_CPU_LIMIT:-2}
+    depends_on:
+      etcd:
+        condition: service_healthy
+
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
+      PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-}
+      PG_EXPORTER_PASSWORD: ${PG_EXPORTER_PASSWORD}
+      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:-}
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:-}
+      POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
+      POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+      PATRONI_NAME: postgres-replica
+      PATRONI_CONNECT_ADDRESS: postgres-replica
+      DCS_TYPE: etcd3
+      PG_ARCHIVE_MODE: ${PG_ARCHIVE_MODE:-off}
+      DCS_HOSTS: etcd:2379
+      PATRONI_NOFAILOVER: false
+      PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD}
+      NO_PROXY: "localhost,127.0.0.1,etcd,postgres,postgres-replica"
+      no_proxy: "localhost,127.0.0.1,etcd,postgres,postgres-replica"
+      PGBACKREST_STANZA: ${PGBACKREST_STANZA}
+      PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
+      PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER}
+      PGBACKREST_REPO1_PATH: ${PGBACKREST_REPO1_PATH}
+      PGBACKREST_REPO1_HOST_PORT: ${PGBACKREST_REPO1_HOST_PORT}
+
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_REPLICA_PORT}:5432"
+
+    volumes:
+      - postgres_replica_data:/var/lib/postgresql
+      - ./tls/etcd/patroni:/run/etcd-tls-source:ro
+      - ./scripts:/scripts:ro
+      - ./backup:/var/lib/pgbackrest
+      - ./pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      - ./pgbackrest/known_hosts:/etc/ssh/ssh_known_hosts:ro
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U postgres -d ${POSTGRES_DB}"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+      start_interval: 2s
+
+  # Automatic primary/replica router. PgBouncer connects here (not directly
+  # to `postgres`) so a promotion/failover requires zero PgBouncer or
+  # HAProxy reconfiguration - HAProxy just stops routing to whichever node
+  # fails its /primary health check and starts routing to whichever node
+  # passes it.
+  haproxy:
+    image: haproxy:2.9-alpine
+    restart: unless-stopped
+
+    depends_on:
+      etcd:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+    environment:
+      NO_PROXY: "localhost,127.0.0.1,postgres,postgres-replica,etcd"
+      no_proxy: "localhost,127.0.0.1,postgres,postgres-replica,etcd"
+
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${HAPROXY_WRITE_PORT:-5000}:5432"
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${HAPROXY_READ_PORT:-5001}:5433"
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${HAPROXY_STATS_PORT:-7000}:7000"
+
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:7000/"
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  pgbouncer:
+    build:
+      context: ./pgbouncer
+    restart: unless-stopped
+
+    depends_on:
+      haproxy:
+        condition: service_healthy
+
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
+      PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-}
+      PGBOUNCER_ADMIN_PASSWORD: ${PGBOUNCER_ADMIN_PASSWORD:-}
+      PGBOUNCER_EXPORTER_PASSWORD: ${PGBOUNCER_EXPORTER_PASSWORD}
+      PGBOUNCER_BACKEND_HOST: ${PGBOUNCER_BACKEND_HOST:-haproxy}
+
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${PGBOUNCER_PORT}:6432"
+
+    volumes:
+      - ./pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./pgbouncer/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
+
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 6432 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.20.1
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    environment:
+      DATA_SOURCE_NAME: "postgresql://postgres_exporter:${PG_EXPORTER_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable"
+      NO_PROXY: "localhost,127.0.0.1,postgres"
+      no_proxy: "localhost,127.0.0.1,postgres"
+
+  postgres-replica-exporter:
+    profiles: ["replica"]
+    image: prometheuscommunity/postgres-exporter:v0.20.1
+    restart: unless-stopped
+
+    depends_on:
+      postgres-replica:
+        condition: service_healthy
+
+    environment:
+      DATA_SOURCE_NAME: "postgresql://postgres_exporter:${PG_EXPORTER_PASSWORD}@postgres-replica:5432/${POSTGRES_DB}?sslmode=disable"
+      NO_PROXY: "localhost,127.0.0.1,postgres-replica"
+      no_proxy: "localhost,127.0.0.1,postgres-replica"
+
+  pgbouncer-exporter:
+    image: quay.io/prometheuscommunity/pgbouncer-exporter:v0.12.1
+    restart: unless-stopped
+
+    depends_on:
+      - pgbouncer
+
+    environment:
+      PGBOUNCER_EXPORTER_CONNECTION_STRING: "postgres://pgbouncer_exporter:${PGBOUNCER_EXPORTER_PASSWORD}@pgbouncer:6432/pgbouncer?sslmode=disable"
+      NO_PROXY: "localhost,127.0.0.1,pgbouncer"
+      no_proxy: "localhost,127.0.0.1,pgbouncer"
+
+  prometheus:
+    image: prom/prometheus:v3.14.0
+    restart: unless-stopped
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - >-
+        install -d -o 65534 -g 65534 -m 0700 /tmp/etcd-tls /tmp/etcd-ca
+        && install -o 65534 -g 65534 -m 0600 /run/etcd-tls-source/client.key /tmp/etcd-tls/client.key
+        && install -o 65534 -g 65534 -m 0644 /run/etcd-tls-source/client.crt /tmp/etcd-tls/client.crt
+        && install -o 65534 -g 65534 -m 0644 /run/etcd-ca/ca.crt /tmp/etcd-ca/ca.crt
+        && exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+
+    depends_on:
+      - postgres-exporter
+      - pgbouncer-exporter
+
+    environment:
+      NO_PROXY: "localhost,127.0.0.1,postgres-exporter,postgres-replica-exporter,pgbouncer-exporter,haproxy,postgres,postgres-replica"
+      no_proxy: "localhost,127.0.0.1,postgres-exporter,postgres-replica-exporter,pgbouncer-exporter,haproxy,postgres,postgres-replica"
+      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:-}
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:-}
+
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT}:9090"
+
+    volumes:
+      - ./prometheus/prometheus.single-node.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - prometheus_data:/prometheus
+      - ./tls/etcd/prometheus:/run/etcd-tls-source:ro
+      - ./tls/etcd/ca/ca.crt:/run/etcd-ca/ca.crt:ro
+
+  grafana:
+    image: grafana/grafana:12.3.11
+    restart: unless-stopped
+
+    depends_on:
+      - prometheus
+
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      NO_PROXY: "localhost,127.0.0.1,prometheus,postgres-exporter,pgbouncer-exporter"
+      no_proxy: "localhost,127.0.0.1,prometheus,postgres-exporter,pgbouncer-exporter"
+
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${GRAFANA_PORT}:3000"
+
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+volumes:
+  etcd_data:
+  postgres_data:
+  postgres_replica_data:
+  prometheus_data:
+  grafana_data:
