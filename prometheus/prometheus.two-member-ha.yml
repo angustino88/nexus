@@ -1,0 +1,49 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  scrape_timeout: 10s
+
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: postgres
+    static_configs:
+      - targets:
+          - postgres-primary-exporter:9187
+          - postgres-standby-exporter:9187
+
+  - job_name: pgbouncer
+    static_configs:
+      - targets: ["pgbouncer-exporter:9127"]
+
+  - job_name: patroni
+    metrics_path: /metrics
+    scrape_interval: 10s
+    basic_auth:
+      username: ${PATRONI_RESTAPI_USERNAME}
+      password: ${PATRONI_RESTAPI_PASSWORD}
+    static_configs:
+      - targets:
+          - postgres-primary:8008
+          - postgres-standby:8008
+
+  - job_name: haproxy
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["haproxy:7000"]
+
+  - job_name: etcd
+    scheme: https
+    tls_config:
+      ca_file: /tmp/etcd-ca/ca.crt
+      cert_file: /tmp/etcd-tls/client.crt
+      key_file: /tmp/etcd-tls/client.key
+      server_name: etcd-witness
+    static_configs:
+      - targets:
+          - etcd-witness:2381

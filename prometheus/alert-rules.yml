@@ -1,0 +1,96 @@
+groups:
+  - name: pg-nexus-critical
+    interval: 30s
+    rules:
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: postgres
+        annotations:
+          summary: "PostgreSQL exporter cannot reach the database ({{ $labels.instance }})"
+          description: "postgres_exporter has reported pg_up=0 for at least 1 minute. Verify the container, network, and pg_hba rules."
+
+      - alert: PatroniNoLeader
+        expr: sum(patroni_primary) < 1
+        for: 45s
+        labels:
+          severity: critical
+          component: patroni
+        annotations:
+          summary: "No Patroni leader in the cluster"
+          description: "No Patroni member is reporting primary role. Applications cannot write. Check Patroni logs, etcd quorum, and network partitions."
+
+      - alert: EtcdNoLeader
+        expr: etcd_server_has_leader == 0
+        for: 30s
+        labels:
+          severity: critical
+          component: etcd
+        annotations:
+          summary: "etcd member {{ $labels.instance }} has no leader"
+          description: "Loss of etcd leader breaks Patroni consensus. Verify etcd cluster health and network connectivity between all three members."
+
+      - alert: HAProxyBackendDown
+        expr: haproxy_backend_active_servers{backend="pg_write_back"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: haproxy
+        annotations:
+          summary: "HAProxy write backend has no active servers"
+          description: "HAProxy has marked all backend servers DOWN in pg_write_back for 2+ minutes. Writes are unavailable."
+
+  - name: pg-nexus-warning
+    interval: 30s
+    rules:
+      - alert: PostgresReplicationLagSeconds
+        expr: pg_replication_lag_seconds > 60
+        for: 5m
+        labels:
+          severity: warning
+          component: replication
+        annotations:
+          summary: "Replica {{ $labels.instance }} lag > 60s"
+          description: "Streaming replication is lagging. Investigate network, checkpoint activity, and long-running queries on the replica."
+
+      - alert: PostgresConnectionsHigh
+        expr: sum(pg_stat_database_numbackends) by (instance) / max(pg_settings_max_connections) by (instance) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          component: postgres
+        annotations:
+          summary: "PostgreSQL connection usage > 85% ({{ $labels.instance }})"
+          description: "Backends are approaching max_connections. Consider raising PgBouncer pool_size, tuning max_connections, or throttling clients."
+
+      - alert: PgBouncerClientsWaiting
+        expr: sum(pgbouncer_pools_client_waiting_connections) by (instance) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: pgbouncer
+        annotations:
+          summary: "PgBouncer clients waiting for server connections ({{ $labels.instance }})"
+          description: "Pool exhaustion detected. Increase default_pool_size, reserve_pool_size, or check for long transactions blocking the pool."
+
+      - alert: PgBouncerDown
+        expr: pgbouncer_up == 0
+        for: 2m
+        labels:
+          severity: warning
+          component: pgbouncer
+        annotations:
+          summary: "PgBouncer exporter cannot reach PgBouncer ({{ $labels.instance }})"
+          description: "The other database host still serves traffic through its PgBouncer, but redundancy is degraded."
+
+      - alert: PostgresCacheHitLow
+        expr: sum(rate(pg_stat_database_blks_hit[10m])) / (sum(rate(pg_stat_database_blks_hit[10m])) + sum(rate(pg_stat_database_blks_read[10m]))) < 0.95
+        for: 30m
+        labels:
+          severity: warning
+          component: postgres
+        annotations:
+          summary: "PostgreSQL cache hit ratio < 95%"
+          description: "Shared buffers may be undersized or queries are scanning cold data. Investigate top pg_stat_statements consumers."

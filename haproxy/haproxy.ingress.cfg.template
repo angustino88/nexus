@@ -1,0 +1,36 @@
+global
+    log stdout format raw local0
+    maxconn 4000
+    nbthread 2
+
+
+defaults
+    log global
+    mode tcp
+    option tcplog
+    timeout connect 5s
+    timeout client 30m
+    timeout server 30m
+    timeout check 3s
+    retries 3
+    option redispatch
+    default-server inter 2s fall 3 rise 2 on-marked-down shutdown-sessions
+
+frontend database
+    bind *:6432
+    default_backend pgbouncer_nodes
+
+backend pgbouncer_nodes
+    balance leastconn
+    option httpchk GET /primary
+    http-check expect status 200
+    server primary-pgbouncer ${PRIMARY_PGBOUNCER_ADDR}:${PRIMARY_PGBOUNCER_PORT} check port 8008
+    server standby-pgbouncer ${STANDBY_PGBOUNCER_ADDR}:${STANDBY_PGBOUNCER_PORT} check port 8008
+
+frontend stats
+    mode http
+    bind *:7000
+    stats enable
+    stats uri /
+    stats refresh 5s
+    http-request use-service prometheus-exporter if { path /metrics }

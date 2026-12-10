@@ -1,0 +1,40 @@
+name: ${COMPOSE_PROJECT}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+    tag: "{{.Name}}"
+
+services:
+  database-load-balancer:
+    build:
+      context: .
+      dockerfile: haproxy/Dockerfile.prod
+    restart: unless-stopped
+    logging: *default-logging
+    read_only: true
+    tmpfs:
+      - /tmp
+    extra_hosts:
+      - "host-gateway:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${LOAD_BALANCER_MEM_LIMIT:-256m}
+    cpus: ${LOAD_BALANCER_CPU_LIMIT:-0.5}
+    environment:
+      PRIMARY_PGBOUNCER_ADDR: ${PRIMARY_PGBOUNCER_ADDR:?Set PRIMARY_PGBOUNCER_ADDR}
+      PRIMARY_PGBOUNCER_PORT: ${PRIMARY_PGBOUNCER_PORT:-6432}
+      STANDBY_PGBOUNCER_ADDR: ${STANDBY_PGBOUNCER_ADDR:?Set STANDBY_PGBOUNCER_ADDR}
+      STANDBY_PGBOUNCER_PORT: ${STANDBY_PGBOUNCER_PORT:-6432}
+    ports:
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${DATABASE_PORT:-6432}:6432"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${HAPROXY_STATS_PORT:-7000}:7000"
+    volumes:
+      - ./haproxy/haproxy.ingress.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+    healthcheck:
+      test: ["CMD", "haproxy", "-c", "-f", "/tmp/haproxy.cfg"]
+      interval: 10s
+      timeout: 3s
+      retries: 3

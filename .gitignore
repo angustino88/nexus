@@ -1,0 +1,26 @@
+.env
+.env.*
+!.env.example
+
+data/*
+backup/*
+logs/
+exports/
+
+*.log
+
+postgres_data/
+pgbackrest_data/
+
+*.key
+*.pem
+*.crt
+tls/etcd/ca/
+tls/etcd/*/server.key
+pgbackrest/ssh/id_ed25519
+pgbackrest/known_hosts
+
+.DS_Store
+
+# Compiled pg-cli binary
+pg-cli/pg-nexus-cli
