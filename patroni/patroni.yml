@@ -48,6 +48,10 @@ bootstrap:
 
         # --- WAL / Checkpoints ---
         wal_keep_size: 1GB
+        # Disk guard: a replication slot whose consumer is gone (dead replica,
+        # stopped logical consumer) is invalidated after retaining this much WAL
+        # instead of filling the disk and stopping the primary.
+        max_slot_wal_keep_size: 16GB
         wal_compression: zstd
         checkpoint_timeout: 15min
         checkpoint_completion_target: 0.9
@@ -60,6 +64,8 @@ bootstrap:
         # --- Query planner ---
         random_page_cost: 1.1
         effective_io_concurrency: 200
+        # PG18 default 16. Prefetch depth for VACUUM, ANALYZE and CREATE INDEX on SSD/NVMe.
+        maintenance_io_concurrency: 200
         default_statistics_target: 500
 
         # --- Parallelism ---
@@ -80,6 +86,13 @@ bootstrap:
         auto_explain.log_buffers: 'off'
         auto_explain.log_timing: 'off'
         auto_explain.log_nested_statements: 'on'
+
+        # --- Locale / time ---
+        # 'UTC' exactly: Django (USE_TZ) and other drivers compare the reported
+        # TimeZone with 'UTC' and send SET TIME ZONE on every new connection when
+        # it differs ('Etc/UTC' from the container counts as different).
+        timezone: UTC
+        log_timezone: UTC
 
         # --- Logging ---
         track_io_timing: 'on'
@@ -114,6 +127,10 @@ bootstrap:
         autovacuum_vacuum_scale_factor: 0.05
         autovacuum_analyze_scale_factor: 0.02
         autovacuum_vacuum_cost_delay: 2ms
+        # Default 200 (vacuum_cost_limit) with the 2ms delay caps autovacuum at
+        # ~40 MB/s of dirtied pages, shared by all workers: large or hot tables
+        # fall behind and bloat. SSD/NVMe sustain far more.
+        autovacuum_vacuum_cost_limit: 2000
       pg_hba:
         - local all all trust
         - host replication replicator 127.0.0.1/32 scram-sha-256
