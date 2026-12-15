@@ -99,10 +99,12 @@ Edit `.env.prd`:
 
 Keep `POSTGRES_DB=appdb`: `patroni/bootstrap.sh` creates that database name and
 the exporter connects to `${POSTGRES_DB}`. This file ignores
-`PGBOUNCER_BACKEND_HOST` and `HAPROXY_*`. The compose file does not pass
-`PGBOUNCER_MAX_CLIENT_CONN`, `PGBOUNCER_DEFAULT_POOL_SIZE` or
-`PGBOUNCER_RESERVE_POOL_SIZE` to the container yet. PgBouncer runs with
-1000/25/5.
+`PGBOUNCER_BACKEND_HOST` and `HAPROXY_*`. PgBouncer sizing comes from
+`PGBOUNCER_MAX_CLIENT_CONN`, `PGBOUNCER_DEFAULT_POOL_SIZE` and
+`PGBOUNCER_RESERVE_POOL_SIZE` (defaults 1000/25/5). Keep
+`DEFAULT_POOL_SIZE + RESERVE_POOL_SIZE` per database/user pair, summed over
+all pairs, below PostgreSQL `max_connections` (150) minus superuser,
+replication and exporter connections.
 
 Sizing examples:
 
@@ -195,6 +197,37 @@ $C exec prometheus wget -qO- 'http://localhost:9090/api/v1/query?query=up'
 Transaction pooling does not keep session state between transactions:
 session `SET`, advisory locks, `LISTEN` and temporary tables do not survive.
 Applications that need session state must connect another way.
+
+### Application Connection Settings
+
+PgBouncer removes the cost of a PostgreSQL backend per client connection, but
+an application that opens a new connection for every request still pays TCP,
+SCRAM authentication and session setup on each one. Measured against this
+PgBouncer configuration (PostgreSQL 16, PgBouncer 1.22, same host, Django 5.2,
+four queries per request):
+
+| Client behaviour | Database time per request (p50) | Throughput, 16 threads |
+| --- | --- | --- |
+| New connection per request, direct to PostgreSQL | 9.4 ms | 200 req/s |
+| New connection per request, through PgBouncer | 5.7 ms | 248 req/s |
+| Application-side pool, through PgBouncer | 1.1 ms | 866 req/s |
+
+Applications must therefore keep a client-side pool of connections to
+PgBouncer: for Django 5.1+, `OPTIONS["pool"]` (psycopg_pool) with
+`CONN_MAX_AGE = 0`; for SQLAlchemy, its default `QueuePool`. Also:
+
+- Use `127.0.0.1` or the host IP, not `localhost`, so the client never tries
+  IPv6 `::1` first.
+- Disable server-side cursors (Django `DISABLE_SERVER_SIDE_CURSORS = True`):
+  a `WITH HOLD` cursor opened in one transaction may be fetched on another
+  server connection.
+- Prepared statements are supported (`max_prepared_statements = 100`), so
+  psycopg 3 automatic preparation can stay on.
+- Set a `connect_timeout` (5 s) and TCP keepalives on the client so an
+  unreachable PgBouncer fails fast.
+- Size the client pools so that `processes x pool max_size`, summed over all
+  applications, stays below `PGBOUNCER_MAX_CLIENT_CONN`. Only active
+  transactions use a PostgreSQL connection (`PGBOUNCER_DEFAULT_POOL_SIZE`).
 
 ## 8. Enable Backups
 
