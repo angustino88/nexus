@@ -41,6 +41,8 @@ not require a specific host platform.
 
 Architecture details: [docs/architecture.md](docs/architecture.md)
 
+Standard setup and parameters: [docs/standard-setup.md](docs/standard-setup.md)
+
 Testing and diagnostics: [docs/testing/README.md](docs/testing/README.md)
 
 The complete multi-host procedure is in [deploy/README.md](deploy/README.md).
@@ -499,6 +501,7 @@ docker compose --env-file .env.single-node -f docker-compose.single-node.yml \
 | [haproxy/haproxy.cfg](haproxy/haproxy.cfg) | Automatic write/read routing and health-check rules |
 | [pgbackrest/pgbackrest.conf](pgbackrest/pgbackrest.conf) | Backup repository and retention settings |
 | [docs/architecture.md](docs/architecture.md) | Architecture, security, scalability, and failover design |
+| [docs/standard-setup.md](docs/standard-setup.md) | Standard single-node setup: parameters, sizing, application client settings |
 
 ## Important Notes
 
