@@ -11,6 +11,9 @@ must reach that service, and restrict that address with the host firewall.
 
 ## Start and Diagnose
 
+Quickest: `scripts/dev-setup.sh` does every step below (random passwords,
+etcd certificates, bind-mount files, validation, start). Manual steps:
+
 ```bash
 cp deploy/single-node.env.example .env.single-node
 # Edit .env.single-node and replace every CHANGE_ME value.

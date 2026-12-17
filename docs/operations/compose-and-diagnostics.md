@@ -14,6 +14,7 @@ Compose file never uses (usually a typo or a variable for another mode).
 
 ```bash
 scripts/check-env.sh .env.single-node   docker-compose.single-node.yml
+# Development lab: scripts/dev-setup.sh creates and checks .env.single-node for you
 scripts/check-env.sh .env.single-node   docker-compose.single-node-no-haproxy.yml
 scripts/check-env.sh .env.two-member-ha docker-compose.two-member-ha.yml
 scripts/check-env.sh .env               docker-compose.database-host.yml   # Primary / Standby

@@ -62,6 +62,18 @@ The complete remote pgBackRest SSH setup is in
 Use this only for a single-host lab. It creates a local PostgreSQL member and
 an optional local replica named `postgres-replica`.
 
+**Fastest path (development / testing):** one script creates
+`.env.single-node` with random passwords, generates the etcd TLS certificates,
+creates the bind-mount files, validates everything and starts the stack:
+
+```bash
+scripts/dev-setup.sh            # prepare + start; safe to re-run
+scripts/dev-setup.sh --prepare  # prepare + check only
+scripts/dev-setup.sh --reset    # stop and DELETE all lab data
+```
+
+The manual steps it performs:
+
 ```bash
 # 1. Create and configure the environment file
 cp deploy/single-node.env.example .env.single-node
