@@ -78,6 +78,9 @@ services:
     restart: unless-stopped
     logging: *default-logging
     cap_drop: [ALL]
+    # Read the host-owned TLS files (mode 600, under a private home folder)
+    # without full root file access. Read and traverse only; no write.
+    cap_add: [DAC_READ_SEARCH]
     security_opt:
       - no-new-privileges:true
     command:
