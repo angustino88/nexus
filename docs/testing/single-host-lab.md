@@ -3,16 +3,18 @@
 Compose file: `docker-compose.single-node.yml`. Environment example:
 `deploy/single-node.env.example`. Runtime environment file: `.env.single-node`.
 
-Published lab ports bind to `127.0.0.1` by default. Set
-`HOST_BIND_ADDRESS` to a trusted LAN address only when another machine must
-access the lab, and restrict that address with the host firewall.
+Published lab ports bind to `127.0.0.1` by default. `HOST_BIND_ADDRESS`
+controls PgBouncer and Grafana; `POSTGRES_BIND_ADDRESS` controls direct
+PostgreSQL and the HAProxy write/read/stats ports; `PROMETHEUS_BIND_ADDRESS`
+controls Prometheus. Set one to a trusted LAN address only when another machine
+must reach that service, and restrict that address with the host firewall.
 
 ## Start and Diagnose
 
 ```bash
 cp deploy/single-node.env.example .env.single-node
 # Edit .env.single-node and replace every CHANGE_ME value.
-docker compose --env-file .env.single-node -f docker-compose.single-node.yml config --quiet
+scripts/check-env.sh .env.single-node docker-compose.single-node.yml
 docker compose --env-file .env.single-node -f docker-compose.single-node.yml up -d --build
 ./scripts/diagnose-deployments.sh root
 ```

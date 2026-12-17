@@ -1,4 +1,6 @@
-name: ${COMPOSE_PROJECT}
+# etcd-only quorum member for the multi-host HA deployment (Witness host).
+#   docker compose --env-file .env -f docker-compose.witness.yml up -d
+name: ${COMPOSE_PROJECT:?Set COMPOSE_PROJECT}
 
 x-logging: &default-logging
   driver: json-file
@@ -17,18 +19,18 @@ services:
       - no-new-privileges:true
     command:
       - /usr/local/bin/etcd
-      - --name=${ETCD_NAME}
+      - --name=${ETCD_NAME:?Set ETCD_NAME}
       - --data-dir=/etcd-data
-      - --advertise-client-urls=https://${ETCD_ADVERTISE_ADDR}:2379
+      - --advertise-client-urls=https://${ETCD_ADVERTISE_ADDR:?Set ETCD_ADVERTISE_ADDR}:2379
       - --listen-client-urls=https://0.0.0.0:2379
       - --listen-metrics-urls=https://0.0.0.0:2381
       - --enable-grpc-gateway
       - --enable-v2=false
       - --initial-advertise-peer-urls=https://${ETCD_ADVERTISE_ADDR}:2380
       - --listen-peer-urls=https://0.0.0.0:2380
-      - --initial-cluster=${ETCD_INITIAL_CLUSTER}
-      - --initial-cluster-state=${ETCD_INITIAL_CLUSTER_STATE}
-      - --initial-cluster-token=${ETCD_INITIAL_CLUSTER_TOKEN}
+      - --initial-cluster=${ETCD_INITIAL_CLUSTER:?Set ETCD_INITIAL_CLUSTER}
+      - --initial-cluster-state=${ETCD_INITIAL_CLUSTER_STATE:-new}
+      - --initial-cluster-token=${ETCD_INITIAL_CLUSTER_TOKEN:-pg-nexus}
       - --auto-compaction-mode=periodic
       - --auto-compaction-retention=${ETCD_AUTO_COMPACTION_RETENTION:-1h}
       - --quota-backend-bytes=${ETCD_BACKEND_QUOTA_BYTES:-8589934592}
@@ -48,10 +50,26 @@ services:
     ports:
       - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${ETCD_CLIENT_PORT:-2379}:2379"
       - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${ETCD_PEER_PORT:-2380}:2380"
-      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${ETCD_METRICS_PORT}:2381"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${ETCD_METRICS_PORT:-2381}:2381"
     volumes:
       - etcd_witness_data:/etcd-data
       - ./tls/etcd/etcd-witness:/etc/etcd/tls:ro
+    healthcheck:
+      # etcd 3.5 images are distroless (no /bin/sh), so CMD-SHELL always fails.
+      test:
+        - CMD
+        - /usr/local/bin/etcdctl
+        - --endpoints=https://127.0.0.1:2379
+        - --cacert=/etc/etcd/tls/ca.crt
+        - --cert=/etc/etcd/tls/server.crt
+        - --key=/etc/etcd/tls/server.key
+        - --command-timeout=3s
+        - endpoint
+        - health
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
 
 volumes:
   etcd_witness_data:

@@ -109,8 +109,10 @@ docker compose --env-file .env.two-member-ha \
   -f docker-compose.two-member-ha.yml exec --user postgres postgres-standby pgbackrest version
 ```
 
-If either container is not `2.59.1`, update the `ARG PGBACKREST_VERSION` and
-version check in `patroni/Dockerfile`, then rebuild the database services:
+If either container differs from the repository host, set
+`PGBACKREST_VERSION` in the `.env` file to the repository host's version (it is
+passed to the `PGBACKREST_VERSION` build argument of `patroni/Dockerfile`; empty
+installs the latest packaged version), then rebuild the database services:
 
 ```bash
 docker compose --env-file .env.two-member-ha -f docker-compose.two-member-ha.yml build --no-cache postgres-primary postgres-standby
@@ -162,7 +164,10 @@ docker compose --env-file .env.two-member-ha \
   sh -c 'ls -l /var/lib/postgresql/.ssh /etc/ssh/ssh_known_hosts'
 The Compose mounts are:
 
-- `pgbackrest/ssh` -> `/var/lib/postgresql/.ssh`
+- `pgbackrest/ssh` -> `/run/pgbackrest-ssh-source` (read-only). The entrypoint
+  copies it into `/var/lib/postgresql/.ssh` owned by `postgres`, with mode 700
+  for the directory, 600 for private keys and 644 for `*.pub`, `known_hosts`
+  and `config`, so the host files can keep their own owner.
 - `pgbackrest/known_hosts` -> `/etc/ssh/ssh_known_hosts`
 
 Verify the host fingerprint before trusting `known_hosts`:

@@ -3,11 +3,20 @@ set -euo pipefail
 
 psql=(psql --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1)
 
+# Application database name (POSTGRES_DB in the .env file). Restricted to a
+# plain lower-case identifier so it never needs quoting in clients or URLs.
+APP_DB="${POSTGRES_DB:-appdb}"
+if ! [[ "$APP_DB" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || [ "$APP_DB" = postgres ]; then
+  echo "POSTGRES_DB must match ^[a-z_][a-z0-9_]*$ and must not be 'postgres' (got '$APP_DB')" >&2
+  exit 1
+fi
+
 # Passwords travel as psql variables and are quoted with format(%L), so a
 # quote or backslash in them cannot break (or inject into) the SQL.
 "${psql[@]}" \
   -v app_pw="${APP_USER_PASSWORD}" \
-  -v exporter_pw="${PG_EXPORTER_PASSWORD}" <<'SQL'
+  -v exporter_pw="${PG_EXPORTER_PASSWORD}" \
+  -v app_db="${APP_DB}" <<'SQL'
 -- Extensions
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 CREATE EXTENSION IF NOT EXISTS pg_buffercache;
@@ -35,12 +44,12 @@ GRANT app_role TO appuser;
 GRANT app_readonly TO appuser;
 
 -- Application database (idempotent)
-SELECT 'CREATE DATABASE appdb OWNER app_role'
-  WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'appdb')
+SELECT format('CREATE DATABASE %I OWNER app_role', :'app_db')
+  WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'app_db')
 \gexec
 
--- Connect to appdb for schema setup
-\connect appdb
+-- Connect to the application database for schema setup
+\connect :"app_db"
 
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 

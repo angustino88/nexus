@@ -111,11 +111,15 @@ Edit `.env.prd`:
 | `PG_ARCHIVE_MODE` | `off` until an off-host backup repository works (step 8) |
 | `COMPOSE_PROFILES` | Empty (no replica) |
 
-Keep `POSTGRES_DB=appdb`: `patroni/bootstrap.sh` creates that database name and
-the exporter connects to `${POSTGRES_DB}`. This file ignores
+`POSTGRES_DB` (default `appdb`) is the application database that
+`patroni/bootstrap.sh` creates on the first start; the exporter and the health
+check connect to it. Use a lower-case identifier, and do not change it after
+the first start: bootstrap does not run again. This file ignores
 `PGBOUNCER_BACKEND_HOST` and `HAPROXY_*`. PgBouncer sizing comes from
 `PGBOUNCER_MAX_CLIENT_CONN`, `PGBOUNCER_DEFAULT_POOL_SIZE` and
-`PGBOUNCER_RESERVE_POOL_SIZE` (defaults 1000/25/5). Keep
+`PGBOUNCER_RESERVE_POOL_SIZE` (defaults 1000/25/5). Run
+`scripts/check-env.sh .env.prd docker-compose.single-node-no-haproxy.yml`
+before the first start. Keep
 `DEFAULT_POOL_SIZE + RESERVE_POOL_SIZE` per database/user pair, summed over
 all pairs, below PostgreSQL `max_connections` (150) minus superuser,
 replication and exporter connections.

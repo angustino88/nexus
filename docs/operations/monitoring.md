@@ -16,12 +16,11 @@ Grafana must have `NO_PROXY` and `no_proxy` containing `prometheus`.
 ## Central Monitoring
 
 Compose file: `docker-compose.monitoring.yml`. Environment file:
-`deploy/monitoring.env.example` copied to `.env`.
+`deploy/monitoring.env.example` copied to `.env.monitoring`.
 
 ```bash
-docker compose --env-file .env \
-  -f docker-compose.monitoring.yml config --quiet
-docker compose --env-file .env \
+scripts/check-env.sh .env.monitoring docker-compose.monitoring.yml
+docker compose --env-file .env.monitoring \
   -f docker-compose.monitoring.yml up -d
 ./scripts/diagnose-deployments.sh monitoring
 ```

@@ -1,4 +1,7 @@
-name: ${COMPOSE_PROJECT}
+# One HA database host (run on BOTH the Primary and the Standby host, each with
+# its own .env from deploy/primary.env.example or deploy/standby.env.example).
+#   docker compose --env-file .env -f docker-compose.database-host.yml up -d --build
+name: ${COMPOSE_PROJECT:?Set COMPOSE_PROJECT}
 
 x-logging: &default-logging
   driver: json-file
@@ -17,18 +20,18 @@ services:
       - no-new-privileges:true
     command:
       - /usr/local/bin/etcd
-      - --name=${ETCD_NAME}
+      - --name=${ETCD_NAME:?Set ETCD_NAME}
       - --data-dir=/etcd-data
-      - --advertise-client-urls=https://${ETCD_ADVERTISE_ADDR}:2379
+      - --advertise-client-urls=https://${ETCD_ADVERTISE_ADDR:?Set ETCD_ADVERTISE_ADDR}:2379
       - --listen-client-urls=https://0.0.0.0:2379
       - --listen-metrics-urls=https://0.0.0.0:2381
       - --enable-grpc-gateway
       - --enable-v2=false
       - --initial-advertise-peer-urls=https://${ETCD_ADVERTISE_ADDR}:2380
       - --listen-peer-urls=https://0.0.0.0:2380
-      - --initial-cluster=${ETCD_INITIAL_CLUSTER}
-      - --initial-cluster-state=${ETCD_INITIAL_CLUSTER_STATE}
-      - --initial-cluster-token=${ETCD_INITIAL_CLUSTER_TOKEN}
+      - --initial-cluster=${ETCD_INITIAL_CLUSTER:?Set ETCD_INITIAL_CLUSTER}
+      - --initial-cluster-state=${ETCD_INITIAL_CLUSTER_STATE:-new}
+      - --initial-cluster-token=${ETCD_INITIAL_CLUSTER_TOKEN:-pg-nexus}
       - --auto-compaction-mode=periodic
       - --auto-compaction-retention=${ETCD_AUTO_COMPACTION_RETENTION:-1h}
       - --quota-backend-bytes=${ETCD_BACKEND_QUOTA_BYTES:-8589934592}
@@ -52,40 +55,62 @@ services:
     volumes:
       - etcd_data:/etcd-data
       - ./tls/etcd/${ETCD_NAME}:/etc/etcd/tls:ro
+    healthcheck:
+      # etcd 3.5 images are distroless (no /bin/sh), so CMD-SHELL always fails.
+      test:
+        - CMD
+        - /usr/local/bin/etcdctl
+        - --endpoints=https://127.0.0.1:2379
+        - --cacert=/etc/etcd/tls/ca.crt
+        - --cert=/etc/etcd/tls/server.crt
+        - --key=/etc/etcd/tls/server.key
+        - --command-timeout=3s
+        - endpoint
+        - health
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
 
   postgres:
     build:
       context: ./patroni
+      args:
+        PGBACKREST_VERSION: ${PGBACKREST_VERSION:-}
     restart: unless-stopped
     init: true
     stop_grace_period: 60s
     logging: *default-logging
     shm_size: "1gb"
-    mem_limit: ${POSTGRES_MEM_LIMIT}
-    cpus: ${POSTGRES_CPU_LIMIT}
+    mem_limit: ${POSTGRES_MEM_LIMIT:-4g}
+    cpus: ${POSTGRES_CPU_LIMIT:-2}
+    # Not gated on etcd health: etcd needs quorum (a second host) to be healthy,
+    # so the first host up would wait forever. Patroni retries the DCS itself.
     depends_on:
       - etcd
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-appdb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_CLIENT_CIDR: ${POSTGRES_CLIENT_CIDR:?Set POSTGRES_CLIENT_CIDR}
       POSTGRES_DOCKER_CIDR: ${POSTGRES_DOCKER_CIDR:-172.16.0.0/12}
-      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
-      PG_EXPORTER_PASSWORD: ${PG_EXPORTER_PASSWORD}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD:?Set APP_USER_PASSWORD}
+      PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-}
+      PG_EXPORTER_PASSWORD: ${PG_EXPORTER_PASSWORD:?Set PG_EXPORTER_PASSWORD}
       POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
       POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
       PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
       PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
-      PATRONI_NAME: ${PATRONI_NAME}
-      PATRONI_CONNECT_ADDRESS: ${PATRONI_CONNECT_ADDRESS}
+      PATRONI_NAME: ${PATRONI_NAME:?Set PATRONI_NAME}
+      PATRONI_CONNECT_ADDRESS: ${PATRONI_CONNECT_ADDRESS:?Set PATRONI_CONNECT_ADDRESS}
       DCS_TYPE: etcd
-      DCS_HOSTS: ${PATRONI_ETCD_HOSTS}
-      PATRONI_NOFAILOVER: ${PATRONI_NOFAILOVER}
-      PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD}
-      PGBACKREST_STANZA: ${PGBACKREST_STANZA}
-      PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST}
-      PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER}
-      PGBACKREST_REPO1_PATH: ${PGBACKREST_REPO1_PATH}
-      PGBACKREST_REPO1_HOST_PORT: ${PGBACKREST_REPO1_HOST_PORT}
+      DCS_HOSTS: ${PATRONI_ETCD_HOSTS:?Set PATRONI_ETCD_HOSTS}
+      PATRONI_NOFAILOVER: ${PATRONI_NOFAILOVER:-false}
+      PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD:?Set REPLICATOR_PASSWORD}
+      PGBACKREST_STANZA: ${PGBACKREST_STANZA:-main}
+      PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
+      PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER:-}
+      PGBACKREST_REPO1_PATH: ${PGBACKREST_REPO1_PATH:-}
+      PGBACKREST_REPO1_HOST_PORT: ${PGBACKREST_REPO1_HOST_PORT:-22}
       NO_PROXY: "localhost,127.0.0.1,127.*,etcd,postgres,haproxy,pgbouncer,postgres-exporter,pgbouncer-exporter"
       no_proxy: "localhost,127.0.0.1,127.*,etcd,postgres,haproxy,pgbouncer,postgres-exporter,pgbouncer-exporter"
       HTTP_PROXY: ""
@@ -93,17 +118,34 @@ services:
       http_proxy: ""
       https_proxy: ""
     ports:
-      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${POSTGRES_PORT}:5432"
-      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PATRONI_PORT}:8008"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${POSTGRES_PORT:-5432}:5432"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PATRONI_PORT:-8008}:8008"
     volumes:
       - postgres_data:/var/lib/postgresql
       - ./backup:/var/lib/pgbackrest
       - ./pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
       - ./pgbackrest/known_hosts:/etc/ssh/ssh_known_hosts:ro
-      - ./pgbackrest/ssh:/var/lib/postgresql/.ssh:ro
+      # Staged into ~postgres/.ssh with the right owner/modes by the entrypoint.
+      - ./pgbackrest/ssh:/run/pgbackrest-ssh-source:ro
       - ./scripts:/scripts:ro
       - ./patroni/patroni.yml:/etc/patroni/patroni.yml.template:ro
       - ./tls/etcd/patroni:/run/etcd-tls-source:ro
+    healthcheck:
+      # Healthy once Patroni reports PostgreSQL running (leader or replica).
+      test:
+        - CMD
+        - python3
+        - -c
+        - >-
+          import json, os, base64, urllib.request;
+          token = base64.b64encode((os.environ['PATRONI_RESTAPI_USERNAME'] + ':' + os.environ['PATRONI_RESTAPI_PASSWORD']).encode()).decode();
+          request = urllib.request.Request('http://127.0.0.1:8008/patroni', headers={'Authorization': 'Basic ' + token});
+          status = json.load(urllib.request.urlopen(request, timeout=3));
+          raise SystemExit(0 if status.get('state') == 'running' else 1)
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
 
   haproxy:
     build:
@@ -116,44 +158,56 @@ services:
     depends_on:
       - postgres
     environment:
-      PG_PRIMARY_ADDR: ${PG_PRIMARY_ADDR}
-      PG_PRIMARY_DB_PORT: ${PG_PRIMARY_DB_PORT}
-      PG_PRIMARY_PATRONI_PORT: ${PG_PRIMARY_PATRONI_PORT}
-      PG_STANDBY_ADDR: ${PG_STANDBY_ADDR}
-      PG_STANDBY_DB_PORT: ${PG_STANDBY_DB_PORT}
-      PG_STANDBY_PATRONI_PORT: ${PG_STANDBY_PATRONI_PORT}
+      PG_PRIMARY_ADDR: ${PG_PRIMARY_ADDR:?Set PG_PRIMARY_ADDR}
+      PG_PRIMARY_DB_PORT: ${PG_PRIMARY_DB_PORT:-5432}
+      PG_PRIMARY_PATRONI_PORT: ${PG_PRIMARY_PATRONI_PORT:-8008}
+      PG_STANDBY_ADDR: ${PG_STANDBY_ADDR:?Set PG_STANDBY_ADDR}
+      PG_STANDBY_DB_PORT: ${PG_STANDBY_DB_PORT:-5432}
+      PG_STANDBY_PATRONI_PORT: ${PG_STANDBY_PATRONI_PORT:-8008}
       PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
       PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
       HAPROXY_STATS_USERNAME: ${HAPROXY_STATS_USERNAME:-ops}
       HAPROXY_STATS_PASSWORD: ${HAPROXY_STATS_PASSWORD:?Set HAPROXY_STATS_PASSWORD}
     ports:
-      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${HAPROXY_WRITE_PORT}:5432"
-      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${HAPROXY_READ_PORT}:5433"
-      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${HAPROXY_STATS_PORT}:7000"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${HAPROXY_WRITE_PORT:-5000}:5432"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${HAPROXY_READ_PORT:-5001}:5433"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${HAPROXY_STATS_PORT:-7000}:7000"
     volumes:
       - ./haproxy/haproxy.prod.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+    healthcheck:
+      test: ["CMD", "haproxy", "-c", "-q", "-f", "/tmp/haproxy.cfg"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
 
   pgbouncer:
     build:
       context: ./pgbouncer
     restart: unless-stopped
     logging: *default-logging
+    mem_limit: ${PGBOUNCER_MEM_LIMIT:-256m}
+    cpus: ${PGBOUNCER_CPU_LIMIT:-0.5}
     depends_on:
       - haproxy
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD:?Set APP_USER_PASSWORD}
+      PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-}
       PGBOUNCER_ADMIN_PASSWORD: ${PGBOUNCER_ADMIN_PASSWORD:?Set PGBOUNCER_ADMIN_PASSWORD}
-      PGBOUNCER_EXPORTER_PASSWORD: ${PGBOUNCER_EXPORTER_PASSWORD}
+      PGBOUNCER_EXPORTER_PASSWORD: ${PGBOUNCER_EXPORTER_PASSWORD:?Set PGBOUNCER_EXPORTER_PASSWORD}
       PGBOUNCER_BACKEND_HOST: haproxy
       PGBOUNCER_MAX_CLIENT_CONN: ${PGBOUNCER_MAX_CLIENT_CONN:-1000}
       PGBOUNCER_DEFAULT_POOL_SIZE: ${PGBOUNCER_DEFAULT_POOL_SIZE:-25}
       PGBOUNCER_RESERVE_POOL_SIZE: ${PGBOUNCER_RESERVE_POOL_SIZE:-5}
     ports:
-      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PGBOUNCER_PORT}:6432"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PGBOUNCER_PORT:-6432}:6432"
     volumes:
       - ./pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
-      - ./pgbouncer/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 6432 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
 
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.20.1
@@ -164,7 +218,7 @@ services:
     environment:
       DATA_SOURCE_NAME: "postgresql://postgres_exporter:${PG_EXPORTER_PASSWORD}@postgres:5432/postgres?sslmode=disable"
     ports:
-      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${POSTGRES_EXPORTER_PORT}:9187"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${POSTGRES_EXPORTER_PORT:-9187}:9187"
 
   pgbouncer-exporter:
     image: quay.io/prometheuscommunity/pgbouncer-exporter:v0.12.1
@@ -175,7 +229,7 @@ services:
     environment:
       PGBOUNCER_EXPORTER_CONNECTION_STRING: "postgres://pgbouncer_exporter:${PGBOUNCER_EXPORTER_PASSWORD}@pgbouncer:6432/pgbouncer?sslmode=disable"
     ports:
-      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PGBOUNCER_EXPORTER_PORT}:9127"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PGBOUNCER_EXPORTER_PORT:-9127}:9127"
 
 volumes:
   etcd_data:

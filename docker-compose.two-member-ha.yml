@@ -1,290 +1,205 @@
-name: ${COMPOSE_PROJECT}
+# Two-member HA simulation on ONE machine: Primary, Standby and an etcd-only
+# Witness as separate containers. Functional testing only; one machine is
+# still one failure domain.
+#   docker compose --env-file .env.two-member-ha -f docker-compose.two-member-ha.yml up -d --build
+name: ${COMPOSE_PROJECT:?Set COMPOSE_PROJECT}
+
+# Docker's default json-file driver never rotates: cap every service's logs.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# ── etcd: three members, one per logical host ────────────────────────────────
+# Flags shared by every member are passed as ETCD_* environment variables
+# (etcd reads ETCD_<FLAG_NAME>); each service only sets its own name and
+# advertised URLs on the command line.
+x-etcd-env: &etcd-env
+  ETCD_DATA_DIR: /etcd-data
+  ETCD_LISTEN_CLIENT_URLS: https://0.0.0.0:2379
+  ETCD_LISTEN_METRICS_URLS: https://0.0.0.0:2381
+  ETCD_LISTEN_PEER_URLS: https://0.0.0.0:2380
+  ETCD_ENABLE_GRPC_GATEWAY: "true"
+  ETCD_ENABLE_V2: "false"
+  ETCD_INITIAL_CLUSTER: etcd-primary=https://${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2380,etcd-standby=https://${ETCD_STANDBY_ADDRESS:-etcd-standby}:2380,etcd-witness=https://${ETCD_WITNESS_ADDRESS:-etcd-witness}:2380
+  ETCD_INITIAL_CLUSTER_STATE: new
+  ETCD_INITIAL_CLUSTER_TOKEN: pg-nexus-two-member-ha
+  ETCD_AUTO_COMPACTION_MODE: periodic
+  ETCD_AUTO_COMPACTION_RETENTION: 1h
+  ETCD_QUOTA_BACKEND_BYTES: "8589934592"
+  ETCD_EXPERIMENTAL_INITIAL_CORRUPT_CHECK: "true"
+  ETCD_HOST_WHITELIST: ${ETCD_PRIMARY_ADDRESS:-etcd-primary},${ETCD_STANDBY_ADDRESS:-etcd-standby},${ETCD_WITNESS_ADDRESS:-etcd-witness},localhost,127.0.0.1
+  ETCD_CERT_FILE: /etc/etcd/tls/server.crt
+  ETCD_KEY_FILE: /etc/etcd/tls/server.key
+  ETCD_CLIENT_CERT_AUTH: "true"
+  ETCD_TRUSTED_CA_FILE: /etc/etcd/tls/ca.crt
+  ETCD_PEER_CERT_FILE: /etc/etcd/tls/server.crt
+  ETCD_PEER_KEY_FILE: /etc/etcd/tls/server.key
+  ETCD_PEER_CLIENT_CERT_AUTH: "true"
+  ETCD_PEER_TRUSTED_CA_FILE: /etc/etcd/tls/ca.crt
+  NO_PROXY: "localhost,127.0.0.1,etcd-primary,etcd-standby,etcd-witness"
+  no_proxy: "localhost,127.0.0.1,etcd-primary,etcd-standby,etcd-witness"
+
+x-etcd: &etcd
+  image: quay.io/coreos/etcd:v3.5.15
+  restart: unless-stopped
+  logging: *default-logging
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  mem_limit: ${ETCD_MEM_LIMIT:-256m}
+  cpus: ${ETCD_CPU_LIMIT:-0.25}
+  environment: *etcd-env
+  healthcheck:
+    # etcd 3.5 images are distroless (no /bin/sh), so CMD-SHELL always fails.
+    test:
+      - CMD
+      - /usr/local/bin/etcdctl
+      - --endpoints=https://127.0.0.1:2379
+      - --cacert=/etc/etcd/tls/ca.crt
+      - --cert=/etc/etcd/tls/server.crt
+      - --key=/etc/etcd/tls/server.key
+      - --command-timeout=3s
+      - endpoint
+      - health
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 30s
+    start_interval: 1s
+
+# ── PostgreSQL + Patroni: settings shared by both members ────────────────────
+x-postgres-env: &postgres-env
+  POSTGRES_DB: ${POSTGRES_DB:-appdb}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+  APP_USER_PASSWORD: ${APP_USER_PASSWORD:?Set APP_USER_PASSWORD}
+  PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-}
+  PG_EXPORTER_PASSWORD: ${PG_EXPORTER_PASSWORD:?Set PG_EXPORTER_PASSWORD}
+  PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
+  PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
+  PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD:?Set REPLICATOR_PASSWORD}
+  POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
+  POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+  DCS_TYPE: etcd
+  DCS_HOSTS: ${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2379,${ETCD_STANDBY_ADDRESS:-etcd-standby}:2379,${ETCD_WITNESS_ADDRESS:-etcd-witness}:2379
+  PATRONI_NOFAILOVER: ${PATRONI_NOFAILOVER:-false}
+  PGBACKREST_STANZA: ${PGBACKREST_STANZA:-main}
+  PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
+  PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER:-}
+  PGBACKREST_REPO1_PATH: ${PGBACKREST_REPO1_PATH:-}
+  PGBACKREST_REPO1_HOST_PORT: ${PGBACKREST_REPO1_HOST_PORT:-22}
+  NO_PROXY: "localhost,127.0.0.1,postgres-primary,postgres-standby,etcd-primary,etcd-standby,etcd-witness"
+  no_proxy: "localhost,127.0.0.1,postgres-primary,postgres-standby,etcd-primary,etcd-standby,etcd-witness"
+
+x-postgres: &postgres
+  build:
+    context: ./patroni
+    args:
+      PGBACKREST_VERSION: ${PGBACKREST_VERSION:-}
+  restart: unless-stopped
+  logging: *default-logging
+  init: true
+  stop_grace_period: 60s
+  shm_size: 256mb
+  mem_limit: ${POSTGRES_MEM_LIMIT:-4g}
+  cpus: ${POSTGRES_CPU_LIMIT:-2}
+  healthcheck:
+    # Healthy once Patroni reports PostgreSQL running (leader or replica).
+    test:
+      - CMD
+      - python3
+      - -c
+      - >-
+        import json, os, base64, urllib.request;
+        token = base64.b64encode((os.environ['PATRONI_RESTAPI_USERNAME'] + ':' + os.environ['PATRONI_RESTAPI_PASSWORD']).encode()).decode();
+        request = urllib.request.Request('http://127.0.0.1:8008/patroni', headers={'Authorization': 'Basic ' + token});
+        status = json.load(urllib.request.urlopen(request, timeout=3));
+        raise SystemExit(0 if status.get('state') == 'running' else 1)
+    interval: 5s
+    timeout: 5s
+    retries: 30
+    start_period: 10s
+
+x-postgres-exporter: &postgres-exporter
+  image: prometheuscommunity/postgres-exporter:v0.20.1
+  restart: unless-stopped
+  logging: *default-logging
 
 services:
   etcd-primary:
-    image: quay.io/coreos/etcd:v3.5.15
-    restart: unless-stopped
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    mem_limit: ${ETCD_MEM_LIMIT:-256m}
-    cpus: ${ETCD_CPU_LIMIT:-0.25}
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
+    <<: *etcd
     command:
       - /usr/local/bin/etcd
       - --name=etcd-primary
-      - --data-dir=/etcd-data
       - --advertise-client-urls=https://${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2379
-      - --listen-client-urls=https://0.0.0.0:2379
-      - --listen-metrics-urls=https://0.0.0.0:2381
-      - --enable-grpc-gateway
-      - --enable-v2=false
       - --initial-advertise-peer-urls=https://${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2380
-      - --listen-peer-urls=https://0.0.0.0:2380
-      - --initial-cluster=etcd-primary=https://${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2380,etcd-standby=https://${ETCD_STANDBY_ADDRESS:-etcd-standby}:2380,etcd-witness=https://${ETCD_WITNESS_ADDRESS:-etcd-witness}:2380
-      - --initial-cluster-state=new
-      - --initial-cluster-token=pg-nexus-two-member-ha
-      - --auto-compaction-mode=periodic
-      - --auto-compaction-retention=1h
-      - --quota-backend-bytes=8589934592
-      - --experimental-initial-corrupt-check=true
-      - --host-whitelist=${ETCD_PRIMARY_ADDRESS:-etcd-primary},${ETCD_STANDBY_ADDRESS:-etcd-standby},${ETCD_WITNESS_ADDRESS:-etcd-witness},localhost,127.0.0.1
-      - --cors=
-      - --cert-file=/etc/etcd/tls/server.crt
-      - --key-file=/etc/etcd/tls/server.key
-      - --client-cert-auth=true
-      - --trusted-ca-file=/etc/etcd/tls/ca.crt
-      - --peer-cert-file=/etc/etcd/tls/server.crt
-      - --peer-key-file=/etc/etcd/tls/server.key
-      - --peer-client-cert-auth=true
-      - --peer-trusted-ca-file=/etc/etcd/tls/ca.crt
-    environment:
-      NO_PROXY: "localhost,127.0.0.1,etcd-primary,etcd-standby,etcd-witness"
-      no_proxy: "localhost,127.0.0.1,etcd-primary,etcd-standby,etcd-witness"
     volumes:
       - two_member_ha_etcd_primary:/etcd-data
       - ./tls/etcd/etcd-primary:/etc/etcd/tls:ro
-    healthcheck:
-      test: ["CMD-SHELL", "ETCDCTL_API=3 ETCDCTL_ENDPOINTS=https://etcd-primary:2379 ETCDCTL_CACERT=/etc/etcd/tls/ca.crt ETCDCTL_CERT=/etc/etcd/tls/server.crt ETCDCTL_KEY=/etc/etcd/tls/server.key etcdctl endpoint health"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
 
   etcd-standby:
-    image: quay.io/coreos/etcd:v3.5.15
-    restart: unless-stopped
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    mem_limit: ${ETCD_MEM_LIMIT:-256m}
-    cpus: ${ETCD_CPU_LIMIT:-0.25}
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
+    <<: *etcd
     command:
       - /usr/local/bin/etcd
       - --name=etcd-standby
-      - --data-dir=/etcd-data
       - --advertise-client-urls=https://${ETCD_STANDBY_ADDRESS:-etcd-standby}:2379
-      - --listen-client-urls=https://0.0.0.0:2379
-      - --listen-metrics-urls=https://0.0.0.0:2381
-      - --enable-grpc-gateway
-      - --enable-v2=false
       - --initial-advertise-peer-urls=https://${ETCD_STANDBY_ADDRESS:-etcd-standby}:2380
-      - --listen-peer-urls=https://0.0.0.0:2380
-      - --initial-cluster=etcd-primary=https://${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2380,etcd-standby=https://${ETCD_STANDBY_ADDRESS:-etcd-standby}:2380,etcd-witness=https://${ETCD_WITNESS_ADDRESS:-etcd-witness}:2380
-      - --initial-cluster-state=new
-      - --initial-cluster-token=pg-nexus-two-member-ha
-      - --auto-compaction-mode=periodic
-      - --auto-compaction-retention=1h
-      - --quota-backend-bytes=8589934592
-      - --experimental-initial-corrupt-check=true
-      - --host-whitelist=${ETCD_PRIMARY_ADDRESS:-etcd-primary},${ETCD_STANDBY_ADDRESS:-etcd-standby},${ETCD_WITNESS_ADDRESS:-etcd-witness},localhost,127.0.0.1
-      - --cors=
-      - --cert-file=/etc/etcd/tls/server.crt
-      - --key-file=/etc/etcd/tls/server.key
-      - --client-cert-auth=true
-      - --trusted-ca-file=/etc/etcd/tls/ca.crt
-      - --peer-cert-file=/etc/etcd/tls/server.crt
-      - --peer-key-file=/etc/etcd/tls/server.key
-      - --peer-client-cert-auth=true
-      - --peer-trusted-ca-file=/etc/etcd/tls/ca.crt
-    environment:
-      NO_PROXY: "localhost,127.0.0.1,etcd-primary,etcd-standby,etcd-witness"
-      no_proxy: "localhost,127.0.0.1,etcd-primary,etcd-standby,etcd-witness"
     volumes:
       - two_member_ha_etcd_standby:/etcd-data
       - ./tls/etcd/etcd-standby:/etc/etcd/tls:ro
-    healthcheck:
-      test: ["CMD-SHELL", "ETCDCTL_API=3 ETCDCTL_ENDPOINTS=https://etcd-standby:2379 ETCDCTL_CACERT=/etc/etcd/tls/ca.crt ETCDCTL_CERT=/etc/etcd/tls/server.crt ETCDCTL_KEY=/etc/etcd/tls/server.key etcdctl endpoint health"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
 
   etcd-witness:
-    image: quay.io/coreos/etcd:v3.5.15
-    restart: unless-stopped
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    mem_limit: ${ETCD_MEM_LIMIT:-256m}
-    cpus: ${ETCD_CPU_LIMIT:-0.25}
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
+    <<: *etcd
     command:
       - /usr/local/bin/etcd
       - --name=etcd-witness
-      - --data-dir=/etcd-data
       - --advertise-client-urls=https://${ETCD_WITNESS_ADDRESS:-etcd-witness}:2379
-      - --listen-client-urls=https://0.0.0.0:2379
-      - --listen-metrics-urls=https://0.0.0.0:2381
-      - --enable-grpc-gateway
-      - --enable-v2=false
       - --initial-advertise-peer-urls=https://${ETCD_WITNESS_ADDRESS:-etcd-witness}:2380
-      - --listen-peer-urls=https://0.0.0.0:2380
-      - --initial-cluster=etcd-primary=https://${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2380,etcd-standby=https://${ETCD_STANDBY_ADDRESS:-etcd-standby}:2380,etcd-witness=https://${ETCD_WITNESS_ADDRESS:-etcd-witness}:2380
-      - --initial-cluster-state=new
-      - --initial-cluster-token=pg-nexus-two-member-ha
-      - --auto-compaction-mode=periodic
-      - --auto-compaction-retention=1h
-      - --quota-backend-bytes=8589934592
-      - --experimental-initial-corrupt-check=true
-      - --host-whitelist=${ETCD_PRIMARY_ADDRESS:-etcd-primary},${ETCD_STANDBY_ADDRESS:-etcd-standby},${ETCD_WITNESS_ADDRESS:-etcd-witness},localhost,127.0.0.1
-      - --cors=
-      - --cert-file=/etc/etcd/tls/server.crt
-      - --key-file=/etc/etcd/tls/server.key
-      - --client-cert-auth=true
-      - --trusted-ca-file=/etc/etcd/tls/ca.crt
-      - --peer-cert-file=/etc/etcd/tls/server.crt
-      - --peer-key-file=/etc/etcd/tls/server.key
-      - --peer-client-cert-auth=true
-      - --peer-trusted-ca-file=/etc/etcd/tls/ca.crt
-    environment:
-      NO_PROXY: "localhost,127.0.0.1,etcd-primary,etcd-standby,etcd-witness"
-      no_proxy: "localhost,127.0.0.1,etcd-primary,etcd-standby,etcd-witness"
     volumes:
       - two_member_ha_etcd_witness:/etcd-data
       - ./tls/etcd/etcd-witness:/etc/etcd/tls:ro
-    healthcheck:
-      test: ["CMD-SHELL", "ETCDCTL_API=3 ETCDCTL_ENDPOINTS=https://etcd-witness:2379 ETCDCTL_CACERT=/etc/etcd/tls/ca.crt ETCDCTL_CERT=/etc/etcd/tls/server.crt ETCDCTL_KEY=/etc/etcd/tls/server.key etcdctl endpoint health"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
 
   postgres-primary:
-    build:
-      context: ./patroni
-      args:
-        PGBACKREST_VERSION: ${PGBACKREST_VERSION:-2.59.0}
-    restart: unless-stopped
-    init: true
-    stop_grace_period: 60s
-    shm_size: 256mb
-    mem_limit: ${POSTGRES_MEM_LIMIT:-4g}
-    cpus: ${POSTGRES_CPU_LIMIT:-2}
-    healthcheck:
-      test:
-        - CMD
-        - python3
-        - -c
-        - >-
-          import json, os, base64, urllib.request;
-          token = base64.b64encode((os.environ['PATRONI_RESTAPI_USERNAME'] + ':' + os.environ['PATRONI_RESTAPI_PASSWORD']).encode()).decode();
-          request = urllib.request.Request('http://127.0.0.1:8008/patroni', headers={'Authorization': 'Basic ' + token});
-          status = json.load(urllib.request.urlopen(request, timeout=3));
-          raise SystemExit(0 if status.get('state') == 'running' else 1)
-      interval: 5s
-      timeout: 5s
-      retries: 30
-      start_period: 10s
+    <<: *postgres
     depends_on:
-      - etcd-primary
-      - etcd-standby
-      - etcd-witness
+      etcd-primary:
+        condition: service_healthy
+      etcd-standby:
+        condition: service_healthy
+      etcd-witness:
+        condition: service_healthy
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
-      PG_EXPORTER_PASSWORD: ${PG_EXPORTER_PASSWORD}
-      POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
-      POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+      <<: *postgres-env
       PATRONI_NAME: postgres-primary
-      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
-      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
       PATRONI_CONNECT_ADDRESS: postgres-primary
-      DCS_TYPE: etcd
-      DCS_HOSTS: ${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2379,${ETCD_STANDBY_ADDRESS:-etcd-standby}:2379,${ETCD_WITNESS_ADDRESS:-etcd-witness}:2379
-      PATRONI_NOFAILOVER: ${PATRONI_NOFAILOVER:-false}
-      PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD}
-      PGBACKREST_STANZA: ${PGBACKREST_STANZA:-main}
-      PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
-      PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER:-}
-      PGBACKREST_REPO1_PATH: ${PGBACKREST_REPO1_PATH:-}
-      PGBACKREST_REPO1_HOST_PORT: ${PGBACKREST_REPO1_HOST_PORT:-22}
-      NO_PROXY: "localhost,127.0.0.1,postgres-primary,postgres-standby,etcd-primary,etcd-standby,etcd-witness"
-      no_proxy: "localhost,127.0.0.1,postgres-primary,postgres-standby,etcd-primary,etcd-standby,etcd-witness"
     volumes:
       - two_member_ha_postgres_primary:/var/lib/postgresql
       - ./backup:/var/lib/pgbackrest
       - ./pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
       - ./pgbackrest/known_hosts:/etc/ssh/ssh_known_hosts:ro
-      - ./pgbackrest/ssh:/var/lib/postgresql/.ssh:ro
+      # Staged into ~postgres/.ssh with the right owner/modes by the entrypoint.
+      - ./pgbackrest/ssh:/run/pgbackrest-ssh-source:ro
       - ./scripts:/scripts:ro
       - ./tls/etcd/patroni:/run/etcd-tls-source:ro
 
   postgres-standby:
-    build:
-      context: ./patroni
-      args:
-        PGBACKREST_VERSION: ${PGBACKREST_VERSION:-2.59.0}
-    restart: unless-stopped
-    init: true
-    stop_grace_period: 60s
-    shm_size: 256mb
-    mem_limit: ${POSTGRES_MEM_LIMIT:-4g}
-    cpus: ${POSTGRES_CPU_LIMIT:-2}
-    healthcheck:
-      test:
-        - CMD
-        - python3
-        - -c
-        - >-
-          import json, os, base64, urllib.request;
-          token = base64.b64encode((os.environ['PATRONI_RESTAPI_USERNAME'] + ':' + os.environ['PATRONI_RESTAPI_PASSWORD']).encode()).decode();
-          request = urllib.request.Request('http://127.0.0.1:8008/patroni', headers={'Authorization': 'Basic ' + token});
-          status = json.load(urllib.request.urlopen(request, timeout=3));
-          raise SystemExit(0 if status.get('state') == 'running' else 1)
-      interval: 5s
-      timeout: 5s
-      retries: 30
-      start_period: 10s
+    <<: *postgres
     depends_on:
-      etcd-primary:
-        condition: service_started
-      etcd-standby:
-        condition: service_started
-      etcd-witness:
-        condition: service_started
       postgres-primary:
         condition: service_healthy
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
-      PG_EXPORTER_PASSWORD: ${PG_EXPORTER_PASSWORD}
-      POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
-      POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+      <<: *postgres-env
       PATRONI_NAME: postgres-standby
-      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
-      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
       PATRONI_CONNECT_ADDRESS: postgres-standby
-      DCS_TYPE: etcd
-      DCS_HOSTS: ${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2379,${ETCD_STANDBY_ADDRESS:-etcd-standby}:2379,${ETCD_WITNESS_ADDRESS:-etcd-witness}:2379
-      PATRONI_NOFAILOVER: ${PATRONI_NOFAILOVER:-false}
-      PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD}
-      PGBACKREST_STANZA: ${PGBACKREST_STANZA:-main}
-      PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
-      PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER:-}
-      PGBACKREST_REPO1_PATH: ${PGBACKREST_REPO1_PATH:-}
-      PGBACKREST_REPO1_HOST_PORT: ${PGBACKREST_REPO1_HOST_PORT:-22}
-      NO_PROXY: "localhost,127.0.0.1,postgres-primary,postgres-standby,etcd-primary,etcd-standby,etcd-witness"
-      no_proxy: "localhost,127.0.0.1,postgres-primary,postgres-standby,etcd-primary,etcd-standby,etcd-witness"
     volumes:
+      # Volume name kept as-is so existing standby data is not orphaned.
       - two_member_ha_postgres_standby_v4:/var/lib/postgresql
       - ./backup:/var/lib/pgbackrest
       - ./pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
       - ./pgbackrest/known_hosts:/etc/ssh/ssh_known_hosts:ro
-      - ./pgbackrest/ssh:/var/lib/postgresql/.ssh:ro
+      # Staged into ~postgres/.ssh with the right owner/modes by the entrypoint.
+      - ./pgbackrest/ssh:/run/pgbackrest-ssh-source:ro
       - ./scripts:/scripts:ro
       - ./tls/etcd/patroni:/run/etcd-tls-source:ro
 
@@ -293,6 +208,7 @@ services:
       context: .
       dockerfile: haproxy/Dockerfile.prod
     restart: unless-stopped
+    logging: *default-logging
     mem_limit: ${HAPROXY_MEM_LIMIT:-256m}
     cpus: ${HAPROXY_CPU_LIMIT:-0.5}
     depends_on:
@@ -315,20 +231,27 @@ services:
       - "${HOST_BIND_ADDRESS:-127.0.0.1}:${HAPROXY_STATS_PORT:-7500}:7000"
     volumes:
       - ./haproxy/haproxy.prod.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+    healthcheck:
+      test: ["CMD", "haproxy", "-c", "-q", "-f", "/tmp/haproxy.cfg"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
 
   pgbouncer:
     build:
       context: ./pgbouncer
     restart: unless-stopped
+    logging: *default-logging
     mem_limit: ${PGBOUNCER_MEM_LIMIT:-256m}
     cpus: ${PGBOUNCER_CPU_LIMIT:-0.5}
     depends_on:
       - haproxy
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD:?Set APP_USER_PASSWORD}
+      PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-}
       PGBOUNCER_ADMIN_PASSWORD: ${PGBOUNCER_ADMIN_PASSWORD:?Set PGBOUNCER_ADMIN_PASSWORD}
-      PGBOUNCER_EXPORTER_PASSWORD: ${PGBOUNCER_EXPORTER_PASSWORD}
+      PGBOUNCER_EXPORTER_PASSWORD: ${PGBOUNCER_EXPORTER_PASSWORD:?Set PGBOUNCER_EXPORTER_PASSWORD}
       PGBOUNCER_BACKEND_HOST: haproxy
       PGBOUNCER_MAX_CLIENT_CONN: ${PGBOUNCER_MAX_CLIENT_CONN:-1000}
       PGBOUNCER_DEFAULT_POOL_SIZE: ${PGBOUNCER_DEFAULT_POOL_SIZE:-25}
@@ -337,11 +260,14 @@ services:
       - "${HOST_BIND_ADDRESS:-127.0.0.1}:${PGBOUNCER_PORT:-6543}:6432"
     volumes:
       - ./pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
-      - ./pgbouncer/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 6432 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
 
   postgres-primary-exporter:
-    image: prometheuscommunity/postgres-exporter:v0.20.1
-    restart: unless-stopped
+    <<: *postgres-exporter
     depends_on:
       - postgres-primary
     environment:
@@ -350,8 +276,7 @@ services:
       no_proxy: "localhost,127.0.0.1,postgres-primary"
 
   postgres-standby-exporter:
-    image: prometheuscommunity/postgres-exporter:v0.20.1
-    restart: unless-stopped
+    <<: *postgres-exporter
     depends_on:
       - postgres-standby
     environment:
@@ -362,6 +287,7 @@ services:
   pgbouncer-exporter:
     image: quay.io/prometheuscommunity/pgbouncer-exporter:v0.12.1
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       - pgbouncer
     environment:
@@ -370,15 +296,16 @@ services:
   prometheus:
     image: prom/prometheus:v3.14.0
     restart: unless-stopped
+    logging: *default-logging
     user: "0:0"
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - >-
-        install -d -o 65534 -g 65534 -m 0700 /tmp/etcd-tls /tmp/etcd-ca;
-        install -o 65534 -g 65534 -m 0600 /run/etcd-tls-source/client.key /tmp/etcd-tls/client.key;
-        install -o 65534 -g 65534 -m 0644 /run/etcd-tls-source/client.crt /tmp/etcd-tls/client.crt;
-        install -o 65534 -g 65534 -m 0644 /run/etcd-ca/ca.crt /tmp/etcd-ca/ca.crt;
-        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+        install -d -o 65534 -g 65534 -m 0700 /tmp/etcd-tls /tmp/etcd-ca
+        && install -o 65534 -g 65534 -m 0600 /run/etcd-tls-source/client.key /tmp/etcd-tls/client.key
+        && install -o 65534 -g 65534 -m 0644 /run/etcd-tls-source/client.crt /tmp/etcd-tls/client.crt
+        && install -o 65534 -g 65534 -m 0644 /run/etcd-ca/ca.crt /tmp/etcd-ca/ca.crt
+        && exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
     depends_on:
       - postgres-primary-exporter
       - postgres-standby-exporter
@@ -400,11 +327,12 @@ services:
   grafana:
     image: grafana/grafana:12.3.11
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       - prometheus
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-CHANGE_ME}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
       GF_PATHS_PROVISIONING: /etc/grafana/provisioning
       NO_PROXY: "localhost,127.0.0.1,prometheus,postgres-primary,postgres-standby,haproxy,pgbouncer"
       no_proxy: "localhost,127.0.0.1,prometheus,postgres-primary,postgres-standby,haproxy,pgbouncer"
