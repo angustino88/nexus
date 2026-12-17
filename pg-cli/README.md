@@ -18,17 +18,19 @@ configured Linux PostgreSQL host over SSH and runs pgBackRest remotely.
 
 ## Production backup (pgBackRest — inside pg-nexus containers)
 
+On the Standby host use `.env.standby` instead of `.env.primary`.
+
 ```bash
 # One-time stanza init
-docker compose --env-file .env -f docker-compose.database-host.yml \
+docker compose --env-file .env.primary -f docker-compose.database-host.yml \
   exec -T --user postgres postgres bash /scripts/init.sh
 
 # Run backups (full / diff / incr)
-docker compose --env-file .env -f docker-compose.database-host.yml \
+docker compose --env-file .env.primary -f docker-compose.database-host.yml \
   exec -T --user postgres postgres bash /scripts/backup.sh full
 
 # Verify repository
-docker compose --env-file .env -f docker-compose.database-host.yml \
+docker compose --env-file .env.primary -f docker-compose.database-host.yml \
   exec -T --user postgres postgres pgbackrest --stanza=main info
 ```
 

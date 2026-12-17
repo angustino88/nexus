@@ -29,8 +29,21 @@ if [ -z "$ENV_FILE" ]; then
   case "$MODE" in
     root|direct) [ -f "$ROOT_DIR/.env.single-node" ] && ENV_FILE="$ROOT_DIR/.env.single-node" || true;;
     monitoring) [ -f "$ROOT_DIR/.env.monitoring" ] && ENV_FILE="$ROOT_DIR/.env.monitoring" || true;;
-    *)          [ -f "$ROOT_DIR/.env" ] && ENV_FILE="$ROOT_DIR/.env" || true;;
+    witness)    [ -f "$ROOT_DIR/.env.witness" ] && ENV_FILE="$ROOT_DIR/.env.witness" || true;;
+    ha)
+      # One database host holds either .env.primary or .env.standby.
+      for f in .env.primary .env.standby; do
+        if [ -f "$ROOT_DIR/$f" ]; then ENV_FILE="$ROOT_DIR/$f"; break; fi
+      done
+      if [ -f "$ROOT_DIR/.env.primary" ] && [ -f "$ROOT_DIR/.env.standby" ]; then
+        echo "Both .env.primary and .env.standby exist; using .env.primary (set ENV_FILE to choose)" >&2
+      fi;;
   esac
+fi
+if [ -z "$ENV_FILE" ] && [ -f "$ROOT_DIR/.env" ]; then
+  # Older layout: a bare .env on each host. Rename it to .env.<template-name>.
+  echo "Using legacy $ROOT_DIR/.env; rename it to .env.<template-name> (see deploy/README.md)" >&2
+  ENV_FILE="$ROOT_DIR/.env"
 fi
 
 COMPOSE=(docker compose)

@@ -1,5 +1,5 @@
 # etcd-only quorum member for the multi-host HA deployment (Witness host).
-#   docker compose --env-file .env -f docker-compose.witness.yml up -d
+#   docker compose --env-file .env.witness -f docker-compose.witness.yml up -d
 name: ${COMPOSE_PROJECT:?Set COMPOSE_PROJECT}
 
 x-logging: &default-logging

@@ -1,8 +1,8 @@
 # Single-Node Without HAProxy
 
 Compose file: `docker-compose.single-node-no-haproxy.yml`. Environment example:
-`deploy/single-node.env.example`. Runtime environment file: `.env.single-node`
-(lab) or `.env.prd` (production, see
+`deploy/single-node.env.example`. Runtime environment file: `.env.single-node`, for the lab and for
+production (see
 [deployment/single-node-no-haproxy.md](../deployment/single-node-no-haproxy.md)).
 
 PgBouncer connects straight to PostgreSQL. Only PgBouncer follows
@@ -10,6 +10,10 @@ PgBouncer connects straight to PostgreSQL. Only PgBouncer follows
 `POSTGRES_BIND_ADDRESS` / `PROMETHEUS_BIND_ADDRESS` say otherwise.
 
 ## Start and Diagnose
+
+Quickest: `scripts/dev-setup.sh single-node-no-haproxy` creates the env file with random
+passwords, the etcd certificates and the bind-mount files, validates them and
+starts the stack. The manual steps follow.
 
 etcd TLS must exist before the first start:
 
@@ -27,7 +31,7 @@ docker compose --env-file .env.single-node -f docker-compose.single-node-no-hapr
 ```
 
 Expected: `PASS=6 WARN=0 FAIL=0`. For another environment file:
-`ENV_FILE="$PWD/.env.prd" ./scripts/diagnose-deployments.sh direct`.
+`ENV_FILE="$PWD/.env.single-node" ./scripts/diagnose-deployments.sh direct`.
 
 ## Service Names and Ports
 

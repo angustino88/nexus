@@ -190,7 +190,7 @@ container, and the remote firewall. Fix SSH before running pgBackRest.
 
 ## 3. Configure and start PostgreSQL
 
-Set these values in the database host `.env` file:
+Set these values in the database host env file (`.env.primary` / `.env.standby`, or `.env.two-member-ha` for the local test):
 
 ```dotenv
 PGBACKREST_STANZA=main
@@ -332,15 +332,16 @@ crontab -e
 ```
 
 Paste the following lines. Replace `/home/uah2hc/prj.pg-nexus` with the
-repository path on the database host:
+repository path on the database host, and `.env.primary` with `.env.standby`
+on the Standby host:
 
 ```cron
 # Incremental backup every hour at minute 15.
-15 * * * * cd /home/uah2hc/prj.pg-nexus && COMPOSE_FILE=docker-compose.database-host.yml ENV_FILE=.env PG_BACKUP_SERVICES=postgres ./scripts/scheduled-backup.sh incr >> /var/log/pgbackrest-scheduled.log 2>&1
+15 * * * * cd /home/uah2hc/prj.pg-nexus && COMPOSE_FILE=docker-compose.database-host.yml ENV_FILE=.env.primary PG_BACKUP_SERVICES=postgres ./scripts/scheduled-backup.sh incr >> /var/log/pgbackrest-scheduled.log 2>&1
 # Differential backup every day at 02:15.
-15 2 * * * cd /home/uah2hc/prj.pg-nexus && COMPOSE_FILE=docker-compose.database-host.yml ENV_FILE=.env PG_BACKUP_SERVICES=postgres ./scripts/scheduled-backup.sh diff >> /var/log/pgbackrest-scheduled.log 2>&1
+15 2 * * * cd /home/uah2hc/prj.pg-nexus && COMPOSE_FILE=docker-compose.database-host.yml ENV_FILE=.env.primary PG_BACKUP_SERVICES=postgres ./scripts/scheduled-backup.sh diff >> /var/log/pgbackrest-scheduled.log 2>&1
 # Full backup every Sunday at 03:15.
-15 3 * * 0 cd /home/uah2hc/prj.pg-nexus && COMPOSE_FILE=docker-compose.database-host.yml ENV_FILE=.env PG_BACKUP_SERVICES=postgres ./scripts/scheduled-backup.sh full >> /var/log/pgbackrest-scheduled.log 2>&1
+15 3 * * 0 cd /home/uah2hc/prj.pg-nexus && COMPOSE_FILE=docker-compose.database-host.yml ENV_FILE=.env.primary PG_BACKUP_SERVICES=postgres ./scripts/scheduled-backup.sh full >> /var/log/pgbackrest-scheduled.log 2>&1
 ```
 
 Create the log file first if the selected user cannot write under `/var/log`:

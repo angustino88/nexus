@@ -62,10 +62,12 @@ For a newly initialized cluster, the value is applied by Patroni bootstrap. On
 an existing cluster, `bootstrap.dcs` changes are not reapplied automatically.
 Review the current configuration and update the DCS deliberately:
 
+On the Standby host use `.env.standby` instead of `.env.primary`.
+
 ```bash
-docker compose --env-file .env -f docker-compose.database-host.yml \
+docker compose --env-file .env.primary -f docker-compose.database-host.yml \
   exec postgres patronictl -c /tmp/patroni.yml show-config
-docker compose --env-file .env -f docker-compose.database-host.yml \
+docker compose --env-file .env.primary -f docker-compose.database-host.yml \
   exec postgres patronictl -c /tmp/patroni.yml edit-config
 ```
 

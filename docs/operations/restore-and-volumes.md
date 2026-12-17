@@ -76,12 +76,14 @@ docker compose --env-file .env.two-member-ha \
 This is destructive and removes database, DCS, monitoring, or Grafana data as
 declared by that Compose file:
 
+On the Standby host use `.env.standby` instead of `.env.primary`.
+
 ```bash
 docker compose --env-file .env.two-member-ha -f docker-compose.two-member-ha.yml down -v
 docker compose --env-file .env.single-node -f docker-compose.single-node.yml down -v
-docker compose --env-file .env -f docker-compose.database-host.yml down -v
-docker compose --env-file .env -f docker-compose.witness.yml down -v
-docker compose --env-file .env -f docker-compose.monitoring.yml down -v
+docker compose --env-file .env.primary -f docker-compose.database-host.yml down -v
+docker compose --env-file .env.witness -f docker-compose.witness.yml down -v
+docker compose --env-file .env.monitoring -f docker-compose.monitoring.yml down -v
 ```
 
 Run the command only on the host and mode whose data should be erased. Review

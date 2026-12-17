@@ -18,7 +18,7 @@ any host with Docker Engine and Docker Compose v2.
 | Deployment | Compose file | Environment file |
 | --- | --- | --- |
 | Single-node lab | `docker-compose.single-node.yml` | `.env.single-node` from `deploy/single-node.env.example` |
-| Single-node without HAProxy | `docker-compose.single-node-no-haproxy.yml` | `.env.single-node` (lab) or `.env.prd` (production) from `deploy/single-node.env.example` |
+| Single-node without HAProxy | `docker-compose.single-node-no-haproxy.yml` | `.env.single-node` from `deploy/single-node.env.example` (lab or production) |
 | Local two-member HA test | `docker-compose.two-member-ha.yml` | `.env.two-member-ha` from `deploy/two-member-ha.env.example` |
 | HA database host | `docker-compose.database-host.yml` | `.env` from the matching Primary or Standby example |
 | Witness | `docker-compose.witness.yml` | `.env` from `deploy/witness.env.example` |

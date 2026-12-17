@@ -17,6 +17,10 @@ does not depend on a specific host platform.
 
 ## Start and Diagnose
 
+Quickest: `scripts/dev-setup.sh two-member-ha` creates the env file with random
+passwords, the etcd certificates and the bind-mount files, validates them and
+starts the stack. The manual steps follow.
+
 ```bash
 cp deploy/two-member-ha.env.example .env.two-member-ha
 # Edit .env.two-member-ha and replace every CHANGE_ME value.

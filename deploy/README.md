@@ -13,7 +13,13 @@ machine failure takes down all of its containers.
 
 The Compose files no longer hard-code `container_name`, so you can launch more
 than one cluster on the same Docker host by using a different Compose project
-name and a different `.env` file for each cluster.
+name and a different env file for each cluster (for example
+`.env.primary-a` and `.env.primary-b`, each with its own `COMPOSE_PROJECT`).
+
+Env files follow one rule: `deploy/<name>.env.example` is copied to
+`.env.<name>` (`.env.primary`, `.env.standby`, `.env.witness`,
+`.env.monitoring`, `.env.load-balancer`, `.env.single-node`,
+`.env.two-member-ha`). A bare `.env` is not used.
 
 This deployment uses two PostgreSQL/Patroni members and a third etcd-only
 quorum member:
@@ -37,15 +43,15 @@ different host ports for each stack. The environment file keeps the Docker
 objects separated:
 
 ```bash
-docker compose --env-file .env.cluster-a -f docker-compose.database-host.yml up -d --build
-docker compose --env-file .env.cluster-b -f docker-compose.database-host.yml up -d --build
+docker compose --env-file .env.primary-a -f docker-compose.database-host.yml up -d --build
+docker compose --env-file .env.primary-b -f docker-compose.database-host.yml up -d --build
 ```
 
 Stop one cluster without deleting its database volumes:
 
 ```bash
-docker compose --env-file .env.cluster-a -f docker-compose.database-host.yml down
-docker compose --env-file .env.cluster-b -f docker-compose.database-host.yml down
+docker compose --env-file .env.primary-a -f docker-compose.database-host.yml down
+docker compose --env-file .env.primary-b -f docker-compose.database-host.yml down
 ```
 
 Configure the remote pgBackRest SSH repository by following
@@ -160,14 +166,16 @@ ports `5500`/`5501` and PgBouncer on `6543`.
 1. Install Docker Engine and Compose v2 on all three Linux hosts.
 2. Copy the project to all three hosts. The repository path may differ, but
    each host needs its Compose file, configuration directories, and scripts.
-3. Copy `primary.env.example` to `.env` on the initial Primary host and
-   `standby.env.example` to `.env` on the initial Standby host, then replace
+3. Copy `primary.env.example` to `.env.primary` on the initial Primary host
+   and `standby.env.example` to `.env.standby` on the initial Standby host,
+   then replace
    addresses (the "THIS HOST" section, plus matching `ETCD_INITIAL_CLUSTER`,
    `PATRONI_ETCD_HOSTS` and `PG_*_ADDR` values on every host) and all
    passwords. Check each file with
-   `scripts/check-env.sh .env docker-compose.database-host.yml`. The member certificate
+   `scripts/check-env.sh .env.primary docker-compose.database-host.yml`
+   (or `.env.standby`). The member certificate
    SANs must match those advertised names/IPs.
-4. Copy `witness.env.example` to `.env` on the witness.
+4. Copy `witness.env.example` to `.env.witness` on the witness.
 5. Allow TCP 2379 and 2380 only between the three etcd hosts on private
    interfaces; allow TCP 5432 and 8008 between database hosts only. Never set
    `HOST_BIND_ADDRESS=0.0.0.0` for this deployment. Check for legacy etcd v2
@@ -176,7 +184,7 @@ ports `5500`/`5501` and PgBouncer on `6543`.
 6. Start the witness:
 
    ```bash
-   docker compose --env-file .env -f docker-compose.witness.yml up -d
+   docker compose --env-file .env.witness -f docker-compose.witness.yml up -d
    ```
 
 7. Start the HA overlay on both PostgreSQL members. Start the host using
@@ -184,15 +192,18 @@ ports `5500`/`5501` and PgBouncer on `6543`.
    the host using `standby.env.example` so it joins as the Standby:
 
    ```bash
-   docker compose --env-file .env -f docker-compose.database-host.yml up -d --build
+   # Primary host
+   docker compose --env-file .env.primary -f docker-compose.database-host.yml up -d --build
+   # Standby host
+   docker compose --env-file .env.standby -f docker-compose.database-host.yml up -d --build
    ```
 
-8. Check the cluster from either database host:
+8. Check the cluster from either database host (on the Standby host use `.env.standby` instead of `.env.primary`.):
 
    ```bash
-    docker compose --env-file .env -f docker-compose.database-host.yml \
+    docker compose --env-file .env.primary -f docker-compose.database-host.yml \
        exec postgres patronictl -c /tmp/patroni.yml list
-    docker compose --env-file .env -f docker-compose.database-host.yml \
+    docker compose --env-file .env.primary -f docker-compose.database-host.yml \
       exec etcd env ETCDCTL_API=3 ETCDCTL_CACERT=/etc/etcd/tls/ca.crt ETCDCTL_CERT=/etc/etcd/tls/server.crt ETCDCTL_KEY=/etc/etcd/tls/server.key etcdctl --endpoints=https://10.0.0.11:2379,https://10.0.0.12:2379,https://10.0.0.13:2379 endpoint health
    ```
 
@@ -214,7 +225,7 @@ The witness has no automatic/manual switch setting. The choice is whether
 Patroni is allowed to promote the standby:
 
 - Automatic: keep `nofailover: false` in `patroni.yml`.
-- Manual: set `PATRONI_NOFAILOVER=true` in the standby's `.env`, or pause
+- Manual: set `PATRONI_NOFAILOVER=true` in `.env.standby`, or pause
    Patroni before a planned operation, and use `patronictl failover` after
    confirming the old leader is fenced.
 

@@ -8,11 +8,20 @@ starting Docker; do not combine their Compose files or environment files.
 | Mode | Hosts | Compose file | Environment file | Use case |
 |------|-------|--------------|------------------|----------|
 | Single-node lab | One host | `docker-compose.single-node.yml` | `deploy/single-node.env.example` copied to `.env.single-node` | Local development and testing |
-| Single-node production (no HAProxy) | One host | `docker-compose.single-node-no-haproxy.yml` | `deploy/single-node.env.example` copied to `.env.prd` | One production host without failover. See [docs/deployment/single-node-no-haproxy.md](docs/deployment/single-node-no-haproxy.md) |
+| Single-node production (no HAProxy) | One host | `docker-compose.single-node-no-haproxy.yml` | `deploy/single-node.env.example` copied to `.env.single-node` | One production host without failover. See [docs/deployment/single-node-no-haproxy.md](docs/deployment/single-node-no-haproxy.md) |
 | Local two-member HA test | One host | `docker-compose.two-member-ha.yml` | `deploy/two-member-ha.env.example` copied to `.env.two-member-ha` | Test two database members and a third etcd Witness locally |
-| HA Primary | Primary host | `docker-compose.database-host.yml` | `deploy/primary.env.example` copied to `.env` | First database member |
-| HA Standby | Standby host | `docker-compose.database-host.yml` | `deploy/standby.env.example` copied to `.env` | Second database member |
-| HA Witness | Witness host | `docker-compose.witness.yml` | `deploy/witness.env.example` copied to `.env` | Third etcd quorum member |
+| HA Primary | Primary host | `docker-compose.database-host.yml` | `deploy/primary.env.example` copied to `.env.primary` | First database member |
+| HA Standby | Standby host | `docker-compose.database-host.yml` | `deploy/standby.env.example` copied to `.env.standby` | Second database member |
+| HA Witness | Witness host | `docker-compose.witness.yml` | `deploy/witness.env.example` copied to `.env.witness` | Third etcd quorum member |
+| Central monitoring | Monitoring host | `docker-compose.monitoring.yml` | `deploy/monitoring.env.example` copied to `.env.monitoring` | Prometheus and Grafana for the HA hosts |
+| Application ingress | Ingress host | `docker-compose.load-balancer.yml` | `deploy/load-balancer.env.example` copied to `.env.load-balancer` | One stable endpoint in front of both PgBouncers |
+
+**Env file naming:** the template `deploy/<name>.env.example` is always copied
+to `.env.<name>` in the repository root, and every command passes it with
+`--env-file .env.<name>`. Don't use a bare `.env`: Compose reads it
+automatically whenever `--env-file` is left out, which can silently apply the
+wrong stack's settings. Validate any pair with
+`scripts/check-env.sh .env.<name> <compose-file>`.
 
 The HA deployment requires three separate Linux hosts or VMs: one Primary,
 one Standby, and one Witness. The Primary and Standby each run PostgreSQL,
@@ -62,6 +71,24 @@ The complete remote pgBackRest SSH setup is in
 Use this only for a single-host lab. It creates a local PostgreSQL member and
 an optional local replica named `postgres-replica`.
 
+**Fastest path (development / testing):** one script creates
+`.env.single-node` with random passwords, generates the etcd TLS certificates,
+creates the bind-mount files, validates everything and starts the stack:
+
+```bash
+scripts/dev-setup.sh                         # single-node lab: prepare + start; safe to re-run
+scripts/dev-setup.sh single-node-no-haproxy  # same layout as single-node production
+scripts/dev-setup.sh two-member-ha           # Primary + Standby + Witness on one machine
+scripts/dev-setup.sh <stack> --prepare       # prepare + check only
+scripts/dev-setup.sh <stack> --reset         # stop and DELETE that stack's data
+```
+
+The multi-host stacks (Primary, Standby, Witness, monitoring, ingress) need
+real host addresses, so they have no automatic setup: see
+[deploy/README.md](deploy/README.md).
+
+The manual steps it performs:
+
 ```bash
 # 1. Create and configure the environment file
 cp deploy/single-node.env.example .env.single-node
@@ -85,27 +112,29 @@ docker compose --env-file .env.single-node -f docker-compose.single-node.yml \
 ## Multi-Host HA Quick Start
 
 Copy the repository to all three hosts. On each host, copy the matching
-template to that host's local `.env`, replace every address and password, and
-validate before starting:
+template to `.env.<template-name>` (`.env.witness`, `.env.primary`,
+`.env.standby`), replace every address and password, and validate before
+starting:
 
 ```bash
 # On the Witness host
-cp deploy/witness.env.example .env
-docker compose --env-file .env -f docker-compose.witness.yml config --quiet
-docker compose --env-file .env -f docker-compose.witness.yml up -d
+cp deploy/witness.env.example .env.witness
+scripts/check-env.sh .env.witness docker-compose.witness.yml
+docker compose --env-file .env.witness -f docker-compose.witness.yml up -d
 
 # On the initial Primary host
-cp deploy/primary.env.example .env
-docker compose --env-file .env -f docker-compose.database-host.yml config --quiet
-docker compose --env-file .env -f docker-compose.database-host.yml up -d --build
+cp deploy/primary.env.example .env.primary
+docker compose --env-file .env.primary -f docker-compose.database-host.yml config --quiet
+docker compose --env-file .env.primary -f docker-compose.database-host.yml up -d --build
 
 # On the Standby host
-cp deploy/standby.env.example .env
-docker compose --env-file .env -f docker-compose.database-host.yml config --quiet
-docker compose --env-file .env -f docker-compose.database-host.yml up -d --build
+cp deploy/standby.env.example .env.standby
+docker compose --env-file .env.primary -f docker-compose.database-host.yml config --quiet
+docker compose --env-file .env.primary -f docker-compose.database-host.yml up -d --build
 ```
 
-Never use the root lab `.env` with `docker-compose.database-host.yml`, and never run the
+Never use a lab env file (`.env.single-node`, `.env.two-member-ha`) with
+`docker-compose.database-host.yml`, and never run the
 single-host lab and HA deployment together on the same machine. The HA
 Compose files intentionally use the same service names on their respective
 hosts. Generated container names and host ports depend on the Compose project

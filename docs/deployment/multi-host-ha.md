@@ -5,9 +5,12 @@ production-style deployment with separate failure domains.
 
 Environment files:
 
-- Initial database host: `deploy/primary.env.example` copied to `.env`
-- Second database host: `deploy/standby.env.example` copied to `.env`
-- Third quorum host: `deploy/witness.env.example` with `docker-compose.witness.yml`
+- Initial database host: `deploy/primary.env.example` copied to `.env.primary`
+- Second database host: `deploy/standby.env.example` copied to `.env.standby`
+- Third quorum host: `deploy/witness.env.example` copied to `.env.witness`,
+  with `docker-compose.witness.yml`
+
+The commands below use `.env.primary`. On the Standby host use `.env.standby` instead of `.env.primary`.
 
 Set `HOST_BIND_ADDRESS` in every host environment file to that server's private
 address. Compose publishes management and data-plane ports only on this
@@ -40,28 +43,28 @@ that guide.
 On the Witness:
 
 ```bash
-docker compose --env-file .env -f docker-compose.witness.yml config --quiet
-docker compose --env-file .env -f docker-compose.witness.yml up -d
+scripts/check-env.sh .env.witness docker-compose.witness.yml
+docker compose --env-file .env.witness -f docker-compose.witness.yml up -d
 ./scripts/diagnose-deployments.sh witness
 ```
 
-On each database host:
+On each database host (`.env.standby` on the Standby):
 
 ```bash
-docker compose --env-file .env -f docker-compose.database-host.yml config --quiet
-docker compose --env-file .env -f docker-compose.database-host.yml up -d --build
+scripts/check-env.sh .env.primary docker-compose.database-host.yml
+docker compose --env-file .env.primary -f docker-compose.database-host.yml up -d --build
 ./scripts/diagnose-deployments.sh ha
 ```
 
 ## Host-Level Checks
 
 ```bash
-docker compose --env-file .env -f docker-compose.database-host.yml \
+docker compose --env-file .env.primary -f docker-compose.database-host.yml \
   exec postgres pg_isready -U postgres -d postgres
-docker compose --env-file .env -f docker-compose.database-host.yml \
+docker compose --env-file .env.primary -f docker-compose.database-host.yml \
   exec postgres \
   /usr/local/bin/patronictl -c /tmp/patroni.yml list
-docker compose --env-file .env -f docker-compose.database-host.yml \
+docker compose --env-file .env.primary -f docker-compose.database-host.yml \
   exec etcd \
   env ETCDCTL_API=3 ETCDCTL_CACERT=/etc/etcd/tls/ca.crt \
     ETCDCTL_CERT=/etc/etcd/tls/server.crt \
