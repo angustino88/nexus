@@ -1,4 +1,6 @@
-name: ${COMPOSE_PROJECT}
+# Central Prometheus + Grafana for the multi-host HA deployment.
+#   docker compose --env-file .env.monitoring -f docker-compose.monitoring.yml up -d
+name: ${COMPOSE_PROJECT:?Set COMPOSE_PROJECT}
 
 x-logging: &default-logging
   driver: json-file
@@ -13,16 +15,16 @@ services:
     restart: unless-stopped
     logging: *default-logging
     extra_hosts:
-      - "primary-host:${PRIMARY_HOST}"
-      - "standby-host:${STANDBY_HOST}"
-      - "witness-host:${WITNESS_HOST}"
+      - "primary-host:${PRIMARY_HOST:?Set PRIMARY_HOST}"
+      - "standby-host:${STANDBY_HOST:?Set STANDBY_HOST}"
+      - "witness-host:${WITNESS_HOST:?Set WITNESS_HOST}"
     environment:
-      PRIMARY_POSTGRES_EXPORTER_PORT: ${PRIMARY_POSTGRES_EXPORTER_PORT}
-      STANDBY_POSTGRES_EXPORTER_PORT: ${STANDBY_POSTGRES_EXPORTER_PORT}
+      PRIMARY_POSTGRES_EXPORTER_PORT: ${PRIMARY_POSTGRES_EXPORTER_PORT:-9187}
+      STANDBY_POSTGRES_EXPORTER_PORT: ${STANDBY_POSTGRES_EXPORTER_PORT:-9187}
       PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
       PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
     ports:
-      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PROMETHEUS_PORT}:9090"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PROMETHEUS_PORT:-9090}:9090"
     volumes:
       - ./prometheus/prometheus.database-host.yml:/etc/prometheus/prometheus.template.yml:ro
       - ./prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
@@ -53,9 +55,9 @@ services:
     depends_on:
       - prometheus
     ports:
-      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${GRAFANA_PORT}:3000"
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${GRAFANA_PORT:-3000}:3000"
     environment:
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
       NO_PROXY: "localhost,127.0.0.1,prometheus,grafana"
       no_proxy: "localhost,127.0.0.1,prometheus,grafana"

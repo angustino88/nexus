@@ -3,25 +3,37 @@
 These checks work on any host running Docker Engine and Docker Compose v2.
 Run them from the repository root.
 
-## Validate a Compose File
+## Validate an Environment File and Compose File
+
+`scripts/check-env.sh <env-file> <compose-file>` checks the pair before
+`docker compose up`. It fails on placeholder values (`CHANGE_ME`), duplicate
+keys, CRLF line endings and malformed lines, then runs
+`docker compose config --quiet`, which reports every required variable that is
+unset. It warns when the file is readable by group/others or sets a key the
+Compose file never uses (usually a typo or a variable for another mode).
 
 ```bash
-docker compose -f docker-compose.single-node.yml config --quiet
-docker compose -f docker-compose.two-member-ha.yml --env-file .env.two-member-ha config --quiet
-docker compose -f docker-compose.database-host.yml --env-file .env config --quiet
-docker compose -f docker-compose.witness.yml --env-file .env config --quiet
-docker compose -f docker-compose.monitoring.yml --env-file .env config --quiet
-docker compose -f docker-compose.load-balancer.yml \
-  --env-file .env.load-balancer config --quiet
+scripts/check-env.sh .env.single-node   docker-compose.single-node.yml
+scripts/check-env.sh .env.single-node   docker-compose.single-node-no-haproxy.yml
+scripts/check-env.sh .env.two-member-ha docker-compose.two-member-ha.yml
+scripts/check-env.sh .env               docker-compose.database-host.yml   # Primary / Standby
+scripts/check-env.sh .env               docker-compose.witness.yml         # Witness
+scripts/check-env.sh .env.monitoring    docker-compose.monitoring.yml
+scripts/check-env.sh .env.load-balancer docker-compose.load-balancer.yml
 ```
 
-Use the environment file required by the selected deployment. Do not combine
-Compose files or environment files from different modes.
+Use the environment file made from the matching `deploy/*.env.example`. Do not
+combine Compose files or environment files from different modes. The two
+single-node Compose files share one environment file; with the no-HAProxy file
+the `HAPROXY_*` and `PGBOUNCER_BACKEND_HOST` warnings are expected.
 
-Production environment files must define `HOST_BIND_ADDRESS`. Database hosts
-must also define `POSTGRES_CLIENT_CIDR`. Compose fails during interpolation when
-either required value is absent, preventing accidental all-interface exposure
-or a deployment whose replication subnet is undefined.
+Every Compose file marks the values it cannot run without as required
+(`${VAR:?...}`): `COMPOSE_PROJECT`, every password, and on multi-host files
+`HOST_BIND_ADDRESS`, `POSTGRES_CLIENT_CIDR` and the member names/addresses.
+Compose fails during interpolation when one is absent, preventing accidental
+all-interface exposure or a deployment whose replication subnet is undefined.
+Optional values have defaults in the Compose file, and the examples list them
+with those defaults.
 
 ## Project Names, Inspect, and Start
 

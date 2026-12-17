@@ -93,8 +93,7 @@ First set real private IP addresses or DNS names in
 cp deploy/monitoring.env.example .env.monitoring
 # Edit .env.monitoring: PRIMARY_HOST, STANDBY_HOST, WITNESS_HOST,
 # PATRONI_RESTAPI_USERNAME, PATRONI_RESTAPI_PASSWORD, and GRAFANA_ADMIN_PASSWORD
-docker compose --env-file .env.monitoring \
-   -f docker-compose.monitoring.yml config --quiet
+scripts/check-env.sh .env.monitoring docker-compose.monitoring.yml
 docker compose --env-file .env.monitoring \
    -f docker-compose.monitoring.yml up -d
 ```
@@ -147,7 +146,7 @@ Use this when all three logical roles must run on one machine:
 ```bash
 cp deploy/two-member-ha.env.example .env.two-member-ha
 # Replace CHANGE_ME values
-docker compose --env-file .env.two-member-ha -f docker-compose.two-member-ha.yml config --quiet
+scripts/check-env.sh .env.two-member-ha docker-compose.two-member-ha.yml
 docker compose --env-file .env.two-member-ha -f docker-compose.two-member-ha.yml up -d --build
 docker compose --env-file .env.two-member-ha -f docker-compose.two-member-ha.yml ps
 ```
@@ -163,8 +162,10 @@ ports `5500`/`5501` and PgBouncer on `6543`.
    each host needs its Compose file, configuration directories, and scripts.
 3. Copy `primary.env.example` to `.env` on the initial Primary host and
    `standby.env.example` to `.env` on the initial Standby host, then replace
-   addresses (including matching `ETCD_*_ADDRESS`, `ETCD_INITIAL_CLUSTER`,
-   and `PATRONI_ETCD_HOSTS` values) and all passwords. The member certificate
+   addresses (the "THIS HOST" section, plus matching `ETCD_INITIAL_CLUSTER`,
+   `PATRONI_ETCD_HOSTS` and `PG_*_ADDR` values on every host) and all
+   passwords. Check each file with
+   `scripts/check-env.sh .env docker-compose.database-host.yml`. The member certificate
    SANs must match those advertised names/IPs.
 4. Copy `witness.env.example` to `.env` on the witness.
 5. Allow TCP 2379 and 2380 only between the three etcd hosts on private

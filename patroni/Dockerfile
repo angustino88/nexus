@@ -1,8 +1,13 @@
 FROM postgres:18-bookworm
 
+# pgBackRest must be the same version here and on a remote repository host.
+# Empty = latest from the PGDG apt repository; otherwise e.g. 2.59.0
+# (installed as pgbackrest=2.59.0-*, so it must still be published there).
+ARG PGBACKREST_VERSION=
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        pgbackrest \
+        "pgbackrest${PGBACKREST_VERSION:+=${PGBACKREST_VERSION}-*}" \
         openssh-client \
         gettext-base \
         python3 \

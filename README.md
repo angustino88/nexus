@@ -65,7 +65,9 @@ an optional local replica named `postgres-replica`.
 ```bash
 # 1. Create and configure the environment file
 cp deploy/single-node.env.example .env.single-node
-# Edit .env.single-node — change every placeholder password before use
+# Edit .env.single-node — replace every CHANGE_ME value, then check it:
+chmod 600 .env.single-node
+scripts/check-env.sh .env.single-node docker-compose.single-node.yml
 
 # 1b. Generate etcd mTLS identities (etcd server + patroni/prometheus clients)
 bash scripts/gen-etcd-certs.sh etcd
@@ -172,8 +174,11 @@ docker compose --env-file .env.two-member-ha \
 | Grafana | `3000` | Dashboards (default: admin / `GRAFANA_ADMIN_PASSWORD`) |
 
 All ports are configurable via `.env`. Lab deployments bind them to
-`127.0.0.1` by default. Production deployments require an explicit private
-`HOST_BIND_ADDRESS` and host firewall policy.
+`127.0.0.1` by default: on the single-node files `HOST_BIND_ADDRESS` covers
+PgBouncer and Grafana, `POSTGRES_BIND_ADDRESS` covers direct PostgreSQL and
+HAProxy, and `PROMETHEUS_BIND_ADDRESS` covers Prometheus. Production
+deployments require an explicit private `HOST_BIND_ADDRESS` and host firewall
+policy.
 
 ## Connection Guide
 
@@ -412,8 +417,12 @@ docker compose --env-file .env.single-node -f docker-compose.single-node.yml \
 ### Validate Configuration
 
 ```bash
-docker compose config --quiet
+scripts/check-env.sh .env.single-node docker-compose.single-node.yml
 ```
+
+It rejects placeholder values, duplicate keys and CRLF line endings, warns
+about keys the Compose file does not use, and runs `docker compose config`.
+See [compose-and-diagnostics.md](docs/operations/compose-and-diagnostics.md).
 
 ### Rolling Restart (parameter changes requiring restart)
 

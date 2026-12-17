@@ -1,4 +1,6 @@
-name: ${COMPOSE_PROJECT}
+# Application ingress: one stable TCP endpoint in front of both PgBouncers.
+#   docker compose --env-file .env.load-balancer -f docker-compose.load-balancer.yml up -d --build
+name: ${COMPOSE_PROJECT:?Set COMPOSE_PROJECT}
 
 x-logging: &default-logging
   driver: json-file

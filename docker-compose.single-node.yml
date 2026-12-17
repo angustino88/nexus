@@ -1,10 +1,82 @@
-name: ${COMPOSE_PROJECT}
+# Single-node lab stack: PgBouncer -> HAProxy -> PostgreSQL (+ optional replica).
+# HAProxy follows the Patroni primary, so the `replica` profile can be used to
+# test switchover/failover on one host. Same .env file and same project
+# name/volumes as docker-compose.single-node-no-haproxy.yml.
+#   docker compose --env-file .env.single-node -f docker-compose.single-node.yml up -d --build
+#
+# Published ports:
+#   HOST_BIND_ADDRESS        PgBouncer (the only port applications should use)
+#   POSTGRES_BIND_ADDRESS    direct PostgreSQL / replica and the HAProxy
+#                            write/read/stats ports, default loopback only
+#   PROMETHEUS_BIND_ADDRESS  Prometheus has no authentication, default loopback
+#   GRAFANA_BIND_ADDRESS     defaults to HOST_BIND_ADDRESS
+name: ${COMPOSE_PROJECT:?Set COMPOSE_PROJECT}
+
+# Docker's default json-file driver never rotates: cap every service's logs.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+# Settings shared by the `postgres` and `postgres-replica` Patroni members.
+x-postgres-env: &postgres-env
+  POSTGRES_DB: ${POSTGRES_DB:-appdb}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+  APP_USER_PASSWORD: ${APP_USER_PASSWORD:?Set APP_USER_PASSWORD}
+  PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-}
+  PG_EXPORTER_PASSWORD: ${PG_EXPORTER_PASSWORD:?Set PG_EXPORTER_PASSWORD}
+  PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:-}
+  PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:-}
+  PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD:?Set REPLICATOR_PASSWORD}
+  POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
+  POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+  DCS_TYPE: etcd3
+  DCS_HOSTS: etcd:2379
+  PATRONI_NOFAILOVER: "false"
+  PG_ARCHIVE_MODE: ${PG_ARCHIVE_MODE:-off}
+  PGBACKREST_STANZA: ${PGBACKREST_STANZA:-main}
+  PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
+  PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER:-}
+  PGBACKREST_REPO1_PATH: ${PGBACKREST_REPO1_PATH:-}
+  PGBACKREST_REPO1_HOST_PORT: ${PGBACKREST_REPO1_HOST_PORT:-22}
+  NO_PROXY: "localhost,127.0.0.1,etcd,postgres,postgres-replica"
+  no_proxy: "localhost,127.0.0.1,etcd,postgres,postgres-replica"
+
+x-postgres: &postgres
+  build:
+    context: ./patroni
+    args:
+      PGBACKREST_VERSION: ${PGBACKREST_VERSION:-}
+  restart: unless-stopped
+  logging: *default-logging
+  init: true
+  stop_grace_period: 60s
+  shm_size: "1gb"
+  mem_limit: ${POSTGRES_MEM_LIMIT:-4g}
+  cpus: ${POSTGRES_CPU_LIMIT:-2}
+  depends_on:
+    etcd:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U postgres -d \"$${POSTGRES_DB}\""]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+    start_period: 120s
+    start_interval: 2s
+
+x-postgres-exporter: &postgres-exporter
+  image: prometheuscommunity/postgres-exporter:v0.20.1
+  restart: unless-stopped
+  logging: *default-logging
 
 services:
 
   etcd:
     image: quay.io/coreos/etcd:v3.5.15
     restart: unless-stopped
+    logging: *default-logging
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
@@ -45,7 +117,7 @@ services:
       https_proxy: ""
       NO_PROXY: "*"
       no_proxy: "*"
-    mem_limit: ${ETCD_MEM_LIMIT:-256m}
+    mem_limit: ${ETCD_MEM_LIMIT:-512m}
     cpus: ${ETCD_CPU_LIMIT:-1}
     volumes:
       - etcd_data:/etcd-data
@@ -69,126 +141,40 @@ services:
       start_interval: 1s
 
   postgres:
-    build:
-      context: ./patroni
-    restart: unless-stopped
-    init: true
-    stop_grace_period: 60s
-    shm_size: "1gb"
-    mem_limit: ${POSTGRES_MEM_LIMIT:-4g}
-    cpus: ${POSTGRES_CPU_LIMIT:-2}
-    depends_on:
-      etcd:
-        condition: service_healthy
-
+    <<: *postgres
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
-      PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-}
-      PG_EXPORTER_PASSWORD: ${PG_EXPORTER_PASSWORD}
-      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:-}
-      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:-}
-      POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
-      POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+      <<: *postgres-env
       PATRONI_NAME: postgres
       PATRONI_CONNECT_ADDRESS: postgres
-      DCS_TYPE: etcd3
-      PG_ARCHIVE_MODE: ${PG_ARCHIVE_MODE:-off}
-      DCS_HOSTS: etcd:2379
-      PATRONI_NOFAILOVER: false
-      PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD}
-      NO_PROXY: "localhost,127.0.0.1,etcd,postgres,postgres-replica"
-      no_proxy: "localhost,127.0.0.1,etcd,postgres,postgres-replica"
-      PGBACKREST_STANZA: ${PGBACKREST_STANZA}
-      PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
-      PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER}
-      PGBACKREST_REPO1_PATH: ${PGBACKREST_REPO1_PATH}
-      PGBACKREST_REPO1_HOST_PORT: ${PGBACKREST_REPO1_HOST_PORT}
-
     ports:
-      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT}:5432"
-
+      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
       - ./tls/etcd/patroni:/run/etcd-tls-source:ro
       - ./backup:/var/lib/pgbackrest
       - ./pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
       - ./pgbackrest/known_hosts:/etc/ssh/ssh_known_hosts:ro
-      - ./pgbackrest/ssh:/var/lib/postgresql/.ssh:ro
+      # Staged into ~postgres/.ssh with the right owner/modes by the entrypoint.
+      - ./pgbackrest/ssh:/run/pgbackrest-ssh-source:ro
       - ./scripts:/scripts:ro
 
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U postgres -d ${POSTGRES_DB}"
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 120s
-      start_interval: 2s
-
   postgres-replica:
+    <<: *postgres
     profiles: ["replica"]
-    build:
-      context: ./patroni
-    restart: unless-stopped
-    init: true
-    stop_grace_period: 60s
-    shm_size: "1gb"
-    mem_limit: ${POSTGRES_MEM_LIMIT:-4g}
-    cpus: ${POSTGRES_CPU_LIMIT:-2}
-    depends_on:
-      etcd:
-        condition: service_healthy
-
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
-      PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-}
-      PG_EXPORTER_PASSWORD: ${PG_EXPORTER_PASSWORD}
-      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:-}
-      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:-}
-      POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
-      POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+      <<: *postgres-env
       PATRONI_NAME: postgres-replica
       PATRONI_CONNECT_ADDRESS: postgres-replica
-      DCS_TYPE: etcd3
-      PG_ARCHIVE_MODE: ${PG_ARCHIVE_MODE:-off}
-      DCS_HOSTS: etcd:2379
-      PATRONI_NOFAILOVER: false
-      PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD}
-      NO_PROXY: "localhost,127.0.0.1,etcd,postgres,postgres-replica"
-      no_proxy: "localhost,127.0.0.1,etcd,postgres,postgres-replica"
-      PGBACKREST_STANZA: ${PGBACKREST_STANZA}
-      PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
-      PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER}
-      PGBACKREST_REPO1_PATH: ${PGBACKREST_REPO1_PATH}
-      PGBACKREST_REPO1_HOST_PORT: ${PGBACKREST_REPO1_HOST_PORT}
-
     ports:
-      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_REPLICA_PORT}:5432"
-
+      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_REPLICA_PORT:-5434}:5432"
     volumes:
       - postgres_replica_data:/var/lib/postgresql
       - ./tls/etcd/patroni:/run/etcd-tls-source:ro
-      - ./scripts:/scripts:ro
       - ./backup:/var/lib/pgbackrest
       - ./pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
       - ./pgbackrest/known_hosts:/etc/ssh/ssh_known_hosts:ro
-
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U postgres -d ${POSTGRES_DB}"
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 120s
-      start_interval: 2s
+      - ./pgbackrest/ssh:/run/pgbackrest-ssh-source:ro
+      - ./scripts:/scripts:ro
 
   # Automatic primary/replica router. PgBouncer connects here (not directly
   # to `postgres`) so a promotion/failover requires zero PgBouncer or
@@ -198,31 +184,23 @@ services:
   haproxy:
     image: haproxy:2.9-alpine
     restart: unless-stopped
-
+    logging: *default-logging
     depends_on:
       etcd:
         condition: service_healthy
       postgres:
         condition: service_healthy
-
     environment:
       NO_PROXY: "localhost,127.0.0.1,postgres,postgres-replica,etcd"
       no_proxy: "localhost,127.0.0.1,postgres,postgres-replica,etcd"
-
     ports:
-      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${HAPROXY_WRITE_PORT:-5000}:5432"
-      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${HAPROXY_READ_PORT:-5001}:5433"
-      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${HAPROXY_STATS_PORT:-7000}:7000"
-
+      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:${HAPROXY_WRITE_PORT:-5000}:5432"
+      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:${HAPROXY_READ_PORT:-5001}:5433"
+      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:${HAPROXY_STATS_PORT:-7000}:7000"
     volumes:
       - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
-
     healthcheck:
-      test:
-        [
-          "CMD",
-          "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:7000/"
-        ]
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:7000/"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -231,70 +209,60 @@ services:
     build:
       context: ./pgbouncer
     restart: unless-stopped
-
+    logging: *default-logging
     depends_on:
       haproxy:
         condition: service_healthy
-
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD:?Set APP_USER_PASSWORD}
       PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-}
-      PGBOUNCER_ADMIN_PASSWORD: ${PGBOUNCER_ADMIN_PASSWORD:-}
-      PGBOUNCER_EXPORTER_PASSWORD: ${PGBOUNCER_EXPORTER_PASSWORD}
+      PGBOUNCER_ADMIN_PASSWORD: ${PGBOUNCER_ADMIN_PASSWORD:?Set PGBOUNCER_ADMIN_PASSWORD}
+      PGBOUNCER_EXPORTER_PASSWORD: ${PGBOUNCER_EXPORTER_PASSWORD:?Set PGBOUNCER_EXPORTER_PASSWORD}
+      # `haproxy` follows the primary; `postgres` bypasses HAProxy (no failover routing).
       PGBOUNCER_BACKEND_HOST: ${PGBOUNCER_BACKEND_HOST:-haproxy}
       PGBOUNCER_MAX_CLIENT_CONN: ${PGBOUNCER_MAX_CLIENT_CONN:-1000}
       PGBOUNCER_DEFAULT_POOL_SIZE: ${PGBOUNCER_DEFAULT_POOL_SIZE:-25}
       PGBOUNCER_RESERVE_POOL_SIZE: ${PGBOUNCER_RESERVE_POOL_SIZE:-5}
-
     ports:
-      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${PGBOUNCER_PORT}:6432"
-
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${PGBOUNCER_PORT:-6432}:6432"
     volumes:
       - ./pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
-      - ./pgbouncer/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
-
+      # The entrypoint is NOT bind-mounted: it is baked into the image
+      # (chmod +x); rebuild with --build after editing it.
     healthcheck:
       test: ["CMD-SHELL", "nc -z 127.0.0.1 6432 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3
 
-
   postgres-exporter:
-    image: prometheuscommunity/postgres-exporter:v0.20.1
-    restart: unless-stopped
-
+    <<: *postgres-exporter
     depends_on:
       postgres:
         condition: service_healthy
-
     environment:
-      DATA_SOURCE_NAME: "postgresql://postgres_exporter:${PG_EXPORTER_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable"
+      DATA_SOURCE_NAME: "postgresql://postgres_exporter:${PG_EXPORTER_PASSWORD}@postgres:5432/${POSTGRES_DB:-appdb}?sslmode=disable"
       NO_PROXY: "localhost,127.0.0.1,postgres"
       no_proxy: "localhost,127.0.0.1,postgres"
 
   postgres-replica-exporter:
+    <<: *postgres-exporter
     profiles: ["replica"]
-    image: prometheuscommunity/postgres-exporter:v0.20.1
-    restart: unless-stopped
-
     depends_on:
       postgres-replica:
         condition: service_healthy
-
     environment:
-      DATA_SOURCE_NAME: "postgresql://postgres_exporter:${PG_EXPORTER_PASSWORD}@postgres-replica:5432/${POSTGRES_DB}?sslmode=disable"
+      DATA_SOURCE_NAME: "postgresql://postgres_exporter:${PG_EXPORTER_PASSWORD}@postgres-replica:5432/${POSTGRES_DB:-appdb}?sslmode=disable"
       NO_PROXY: "localhost,127.0.0.1,postgres-replica"
       no_proxy: "localhost,127.0.0.1,postgres-replica"
 
   pgbouncer-exporter:
     image: quay.io/prometheuscommunity/pgbouncer-exporter:v0.12.1
     restart: unless-stopped
-
+    logging: *default-logging
     depends_on:
       - pgbouncer
-
     environment:
       PGBOUNCER_EXPORTER_CONNECTION_STRING: "postgres://pgbouncer_exporter:${PGBOUNCER_EXPORTER_PASSWORD}@pgbouncer:6432/pgbouncer?sslmode=disable"
       NO_PROXY: "localhost,127.0.0.1,pgbouncer"
@@ -303,6 +271,7 @@ services:
   prometheus:
     image: prom/prometheus:v3.14.0
     restart: unless-stopped
+    logging: *default-logging
     user: "0:0"
     entrypoint: ["/bin/sh", "-ec"]
     command:
@@ -312,20 +281,16 @@ services:
         && install -o 65534 -g 65534 -m 0644 /run/etcd-tls-source/client.crt /tmp/etcd-tls/client.crt
         && install -o 65534 -g 65534 -m 0644 /run/etcd-ca/ca.crt /tmp/etcd-ca/ca.crt
         && exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
-
     depends_on:
       - postgres-exporter
       - pgbouncer-exporter
-
     environment:
       NO_PROXY: "localhost,127.0.0.1,postgres-exporter,postgres-replica-exporter,pgbouncer-exporter,haproxy,postgres,postgres-replica"
       no_proxy: "localhost,127.0.0.1,postgres-exporter,postgres-replica-exporter,pgbouncer-exporter,haproxy,postgres,postgres-replica"
       PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:-}
       PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:-}
-
     ports:
-      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT}:9090"
-
+      - "${PROMETHEUS_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"
     volumes:
       - ./prometheus/prometheus.single-node.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
@@ -336,19 +301,16 @@ services:
   grafana:
     image: grafana/grafana:12.3.11
     restart: unless-stopped
-
+    logging: *default-logging
     depends_on:
       - prometheus
-
     environment:
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
       NO_PROXY: "localhost,127.0.0.1,prometheus,postgres-exporter,pgbouncer-exporter"
       no_proxy: "localhost,127.0.0.1,prometheus,postgres-exporter,pgbouncer-exporter"
-
     ports:
-      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${GRAFANA_PORT}:3000"
-
+      - "${GRAFANA_BIND_ADDRESS:-${HOST_BIND_ADDRESS:-127.0.0.1}}:${GRAFANA_PORT:-3000}:3000"
     volumes:
       - grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
