@@ -1,7 +1,7 @@
 # Single-Node Production Without HAProxy
 
 Compose file: `docker-compose.single-node-no-haproxy.yml`. Environment example:
-`deploy/single-node.env.example`. Runtime environment file: `.env.prd` (any
+`deploy/single-node.env.example`. Runtime environment file: `.env.single-node` (any
 `.env.*` name is git-ignored).
 
 ```text
@@ -88,12 +88,12 @@ before the expiry date.
 ## 3. Create the Environment File
 
 ```bash
-cp deploy/single-node.env.example .env.prd
-chmod 600 .env.prd
+cp deploy/single-node.env.example .env.single-node
+chmod 600 .env.single-node
 openssl rand -hex 24      # run once per password below
 ```
 
-Edit `.env.prd`:
+Edit `.env.single-node`:
 
 | Variable | Production value |
 | --- | --- |
@@ -118,7 +118,7 @@ the first start: bootstrap does not run again. This file ignores
 `PGBOUNCER_BACKEND_HOST` and `HAPROXY_*`. PgBouncer sizing comes from
 `PGBOUNCER_MAX_CLIENT_CONN`, `PGBOUNCER_DEFAULT_POOL_SIZE` and
 `PGBOUNCER_RESERVE_POOL_SIZE` (defaults 1000/25/5). Run
-`scripts/check-env.sh .env.prd docker-compose.single-node-no-haproxy.yml`
+`scripts/check-env.sh .env.single-node docker-compose.single-node-no-haproxy.yml`
 before the first start. Keep
 `DEFAULT_POOL_SIZE + RESERVE_POOL_SIZE` per database/user pair, summed over
 all pairs, below PostgreSQL `max_connections` (150) minus superuser,
@@ -136,9 +136,9 @@ Passwords may contain any character except `$`, which Compose treats as
 variable syntax. Hex passwords avoid the question.
 
 **PostgreSQL stores these passwords in roles at the first start only.**
-Changing them in `.env.prd` later does not change them in the database. Save
+Changing them in `.env.single-node` later does not change them in the database. Save
 the file in a password manager before step 5. To rotate a password later, run
-`ALTER ROLE` in PostgreSQL first, then update `.env.prd` and recreate the
+`ALTER ROLE` in PostgreSQL first, then update `.env.single-node` and recreate the
 containers that use it.
 
 ## 4. Check the Bind Address
@@ -155,7 +155,7 @@ with the host firewall. Keep the other `*_BIND_ADDRESS` values on `127.0.0.1`.
 ## 5. Validate and Start
 
 ```bash
-C="docker compose --env-file .env.prd -f docker-compose.single-node-no-haproxy.yml"
+C="docker compose --env-file .env.single-node -f docker-compose.single-node-no-haproxy.yml"
 
 $C config --quiet
 $C up -d --build --remove-orphans
@@ -175,7 +175,7 @@ entrypoint gives `./backup` to the `postgres` user and stages
 ## 6. Verify
 
 ```bash
-ENV_FILE="$PWD/.env.prd" ./scripts/diagnose-deployments.sh direct
+ENV_FILE="$PWD/.env.single-node" ./scripts/diagnose-deployments.sh direct
 $C exec postgres patronictl -c /tmp/patroni.yml list
 $C exec postgres patronictl -c /tmp/patroni.yml show-config | grep failsafe_mode
 ```
@@ -267,7 +267,7 @@ archiving only after the repository works:
    `PGBACKREST_REPO1_HOST_PORT`, and put the SSH key and `known_hosts` in
    `pgbackrest/`. See
    [pgbackrest-ssh-setup.md](../operations/pgbackrest-ssh-setup.md).
-2. Set `PG_ARCHIVE_MODE=on` in `.env.prd` and recreate: `$C up -d`.
+2. Set `PG_ARCHIVE_MODE=on` in `.env.single-node` and recreate: `$C up -d`.
 3. For a cluster that already exists, also change the stored setting. A
    change to `archive_mode` needs a PostgreSQL restart:
 
@@ -284,8 +284,8 @@ archiving only after the repository works:
 6. Schedule backups from the host's crontab:
 
    ```cron
-   0 1 * * 0   cd /opt/pg-nexus && COMPOSE_FILE=docker-compose.single-node-no-haproxy.yml ENV_FILE=/opt/pg-nexus/.env.prd PG_BACKUP_SERVICES=postgres ./scripts/scheduled-backup.sh full
-   0 1 * * 1-6 cd /opt/pg-nexus && COMPOSE_FILE=docker-compose.single-node-no-haproxy.yml ENV_FILE=/opt/pg-nexus/.env.prd PG_BACKUP_SERVICES=postgres ./scripts/scheduled-backup.sh incr
+   0 1 * * 0   cd /opt/pg-nexus && COMPOSE_FILE=docker-compose.single-node-no-haproxy.yml ENV_FILE=/opt/pg-nexus/.env.single-node PG_BACKUP_SERVICES=postgres ./scripts/scheduled-backup.sh full
+   0 1 * * 1-6 cd /opt/pg-nexus && COMPOSE_FILE=docker-compose.single-node-no-haproxy.yml ENV_FILE=/opt/pg-nexus/.env.single-node PG_BACKUP_SERVICES=postgres ./scripts/scheduled-backup.sh incr
    ```
 
 Restore procedures: [restore-and-volumes.md](../operations/restore-and-volumes.md).
@@ -335,7 +335,7 @@ $C exec postgres psql -U postgres -Atc "select name, setting, pending_restart fr
 | `cannot assign requested address` | `HOST_BIND_ADDRESS` is not on a local interface (step 4) |
 | PostgreSQL turns read-only when etcd is briefly down | Cluster created without `failsafe_mode`. Apply it (see Updating) |
 | `pg_wal` keeps growing | `archive_mode=on` with a broken repository. Check `pg_stat_archiver`, fix the repository, or set `archive_mode=off` |
-| Login works directly but fails through PgBouncer | Password changed in `.env.prd` after bootstrap. Align it with `ALTER ROLE` and recreate `pgbouncer` |
+| Login works directly but fails through PgBouncer | Password changed in `.env.single-node` after bootstrap. Align it with `ALTER ROLE` and recreate `pgbouncer` |
 
 Logs: `$C logs --tail 200 <service>`. Docker keeps at most 5 × 50 MB per
 service. PostgreSQL's own log is in `log/postgresql-<weekday>.log` inside the

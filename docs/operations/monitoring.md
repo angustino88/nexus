@@ -40,7 +40,7 @@ starting.
 
 ```bash
 docker compose -f docker-compose.monitoring.yml logs --tail 100 prometheus grafana
-docker compose --env-file .env \
+docker compose --env-file .env.monitoring \
   -f docker-compose.monitoring.yml exec prometheus \
   wget -qO- http://localhost:9090/api/v1/targets
 ```
@@ -54,7 +54,7 @@ If Prometheus has data but Grafana is empty, test the datasource from the
 Grafana container with proxy bypass:
 
 ```bash
-docker compose --env-file .env \
+docker compose --env-file .env.monitoring \
   -f docker-compose.monitoring.yml exec grafana \
   curl --noproxy '*' -fsS \
   http://prometheus:9090/api/v1/query?query=pg_up
@@ -97,5 +97,5 @@ After changing a dashboard file, wait up to 30 seconds for provisioning or
 restart Grafana:
 
 ```bash
-docker compose --env-file .env -f docker-compose.monitoring.yml restart grafana
+docker compose --env-file .env.monitoring -f docker-compose.monitoring.yml restart grafana
 ```

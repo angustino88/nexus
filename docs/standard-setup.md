@@ -20,13 +20,13 @@ PgBouncer ──► PostgreSQL 18 (Patroni, one member) ──► etcd (mTLS)
 | Item | Standard |
 | --- | --- |
 | Compose file | `docker-compose.single-node-no-haproxy.yml` |
-| Environment file | `.env.prd`, copied from `deploy/single-node.env.example`, mode 600 |
+| Environment file | `.env.single-node`, copied from `deploy/single-node.env.example`, mode 600 |
 | Published on the LAN | PgBouncer 6432 only (`HOST_BIND_ADDRESS`) |
 | Loopback only | PostgreSQL 5432, Prometheus, Grafana (SSH tunnel) |
 | Docker daemon | `"userland-proxy": false` in `/etc/docker/daemon.json` (recommended) |
 | Backups | pgBackRest to an off-host repository, then `PG_ARCHIVE_MODE=on` |
 
-## Host Sizing (`.env.prd`)
+## Host Sizing (`.env.single-node`)
 
 | Host RAM | `POSTGRES_MEM_LIMIT` | `POSTGRES_SHARED_BUFFERS` | `POSTGRES_EFFECTIVE_CACHE_SIZE` |
 | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ the limit, `effective_cache_size` about 75% of the limit.
 | Area | Parameter | Value |
 | --- | --- | --- |
 | Connections | `max_connections` | 150 (PgBouncer multiplexes clients onto these) |
-| Memory | `shared_buffers`, `effective_cache_size` | from `.env.prd` |
+| Memory | `shared_buffers`, `effective_cache_size` | from `.env.single-node` |
 | | `work_mem` / `maintenance_work_mem` | 8MB / 256MB |
 | | `huge_pages` | try |
 | WAL | `wal_compression` | zstd |

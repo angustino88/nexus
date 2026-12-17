@@ -1,6 +1,7 @@
 # One HA database host (run on BOTH the Primary and the Standby host, each with
-# its own .env from deploy/primary.env.example or deploy/standby.env.example).
-#   docker compose --env-file .env -f docker-compose.database-host.yml up -d --build
+# .env.primary or .env.standby from the matching deploy/*.env.example).
+#   docker compose --env-file .env.primary -f docker-compose.database-host.yml up -d --build
+#   (.env.standby on the Standby host)
 name: ${COMPOSE_PROJECT:?Set COMPOSE_PROJECT}
 
 x-logging: &default-logging

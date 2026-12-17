@@ -1,39 +1,62 @@
 #!/usr/bin/env bash
-# dev-setup.sh - prepare and start the single-node LAB stack for development
-# and testing (not production). Safe to re-run: existing files are kept.
+# dev-setup.sh - prepare and start a LOCAL development/test stack (not
+# production). Safe to re-run: existing env files and certificates are kept.
 #
-#   scripts/dev-setup.sh              prepare, check, then start the stack
-#   scripts/dev-setup.sh --prepare    prepare and check only (no docker up)
-#   scripts/dev-setup.sh --reset      stop the stack and DELETE its volumes
-#                                     (all lab data), then exit
+#   scripts/dev-setup.sh [STACK] [--prepare | --reset]
 #
-# Environment: ENV_FILE (default .env.single-node),
-#              COMPOSE_FILE (default docker-compose.single-node.yml)
+# STACK (default: single-node)
+#   single-node             PgBouncer -> HAProxy -> PostgreSQL (+ replica profile)
+#   single-node-no-haproxy  PgBouncer -> PostgreSQL (same layout as single-node
+#                           production); shares .env.single-node and volumes
+#                           with single-node
+#   two-member-ha           Primary + Standby + Witness on one machine
+#
+#   (no option)  prepare, check, then start the stack
+#   --prepare    prepare and check only (no docker up)
+#   --reset      stop the stack and DELETE its volumes (all its data), then exit
+#
+# The multi-host stacks (primary, standby, witness, monitoring, load-balancer)
+# need real host addresses and are set up by hand: see deploy/README.md.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-ENV_FILE=${ENV_FILE:-.env.single-node}
-COMPOSE_FILE=${COMPOSE_FILE:-docker-compose.single-node.yml}
-compose=(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
-mode=${1:-up}
 
-say() { printf '[dev-setup] %s\n' "$*"; }
+stack=single-node mode=up
+for arg in "$@"; do
+  case "$arg" in
+    --prepare|--reset) mode=$arg ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    single-node|single-node-no-haproxy|two-member-ha) stack=$arg ;;
+    *) echo "Unknown argument: $arg (use --help)" >&2; exit 2 ;;
+  esac
+done
 
-case "$mode" in
-  up|--prepare) ;;
-  --reset)
-    [ -f "$ENV_FILE" ] || { say "$ENV_FILE not found; nothing to reset"; exit 0; }
-    say "Stopping the lab and deleting its volumes (all lab data)"
-    "${compose[@]}" --profile replica down -v --remove-orphans
-    exit 0 ;;
-  -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
-  *) echo "Unknown option: $mode (use --help)" >&2; exit 2 ;;
+case "$stack" in
+  single-node|single-node-no-haproxy)
+    template=single-node
+    wait_for=(postgres) ;;
+  two-member-ha)
+    template=two-member-ha
+    wait_for=(postgres-primary postgres-standby) ;;
 esac
+# Naming rule: deploy/<name>.env.example -> .env.<name>
+ENV_FILE=".env.$template"
+COMPOSE_FILE="docker-compose.$stack.yml"
+compose=(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
+
+say() { printf '[dev-setup:%s] %s\n' "$stack" "$*"; }
+
+if [ "$mode" = --reset ]; then
+  [ -f "$ENV_FILE" ] || { say "$ENV_FILE not found; nothing to reset"; exit 0; }
+  say "Stopping the stack and deleting its volumes (all its data)"
+  "${compose[@]}" --profile replica down -v --remove-orphans
+  exit 0
+fi
 
 command -v docker  >/dev/null || { echo "docker is required" >&2; exit 1; }
 command -v openssl >/dev/null || { echo "openssl is required" >&2; exit 1; }
 
-# 1. Environment file with a random value for every CHANGE_ME.
+# 1. Env file with a random value for every CHANGE_ME.
 if [ -f "$ENV_FILE" ]; then
   say "Keeping existing $ENV_FILE"
 else
@@ -44,21 +67,30 @@ else
       line=${line/CHANGE_ME/$(openssl rand -hex 24)}
     done
     printf '%s\n' "$line"
-  done < deploy/single-node.env.example > "$ENV_FILE"
+  done < "deploy/$template.env.example" > "$ENV_FILE"
   umask 022
 fi
 chmod 600 "$ENV_FILE"
 
-# 2. etcd mTLS identities. A folder Docker created on an earlier failed start
-#    is empty (and often root-owned): report it instead of failing later.
+# 2. etcd mTLS identities (scripts/gen-etcd-certs.sh creates all of them:
+#    etcd, etcd-primary, etcd-standby, etcd-witness, patroni, prometheus).
+case "$template" in
+  single-node)   members=(etcd) ;;
+  two-member-ha) members=(etcd-primary etcd-standby etcd-witness) ;;
+esac
 need_certs=0
-for f in etcd/ca.crt etcd/server.crt etcd/server.key \
-         patroni/ca.crt patroni/client.crt patroni/client.key \
+for m in "${members[@]}"; do
+  for f in ca.crt server.crt server.key; do [ -s "tls/etcd/$m/$f" ] || need_certs=1; done
+done
+for f in patroni/ca.crt patroni/client.crt patroni/client.key \
          prometheus/client.crt prometheus/client.key ca/ca.crt; do
   [ -s "tls/etcd/$f" ] || need_certs=1
 done
 if [ "$need_certs" -eq 1 ]; then
-  for d in tls/etcd/etcd tls/etcd/patroni tls/etcd/prometheus; do
+  # A folder Docker created on an earlier failed start is empty and often
+  # root-owned: report it instead of failing later.
+  for m in "${members[@]}" patroni prometheus; do
+    d=tls/etcd/$m
     if [ -d "$d" ] && [ ! -w "$d" ]; then
       echo "$d exists but is not writable (Docker created it on a failed start)." >&2
       echo "Remove it and re-run: sudo rm -rf $d" >&2
@@ -91,35 +123,48 @@ if [ "$mode" = --prepare ]; then
 fi
 
 # 5. Start and wait for PostgreSQL.
-say "Starting the lab (first build can take a few minutes)"
+say "Starting (the first build can take a few minutes)"
 "${compose[@]}" up -d --build --remove-orphans
 
-say "Waiting for postgres to become healthy"
-for _ in $(seq 1 90); do
-  status=$("${compose[@]}" ps --format '{{.Health}}' postgres 2>/dev/null || true)
-  [ "$status" = healthy ] && break
-  sleep 2
+for svc in "${wait_for[@]}"; do
+  say "Waiting for $svc to become healthy"
+  status=
+  for _ in $(seq 1 90); do
+    status=$("${compose[@]}" ps --format '{{.Health}}' "$svc" 2>/dev/null || true)
+    [ "$status" = healthy ] && break
+    sleep 2
+  done
+  if [ "$status" != healthy ]; then
+    "${compose[@]}" ps
+    echo "$svc is not healthy yet; check: ${compose[*]} logs $svc" >&2
+    exit 1
+  fi
 done
 "${compose[@]}" ps
-if [ "${status:-}" != healthy ]; then
-  echo "postgres is not healthy yet; check: ${compose[*]} logs postgres etcd" >&2
-  exit 1
-fi
 
 # Read connection values back from the env file (it is not sourced: values
 # are not shell-quoted).
 get() { grep -E "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2-; }
 db=$(get POSTGRES_DB); db=${db:-appdb}
-cat <<EOF
+pg_service=${wait_for[0]}
 
-Lab is up. Connection details (passwords are in $ENV_FILE):
-  App (via PgBouncer):  postgresql://appuser:<APP_USER_PASSWORD>@127.0.0.1:$(get PGBOUNCER_PORT)/$db
-  Superuser (direct):   postgresql://postgres:<POSTGRES_PASSWORD>@127.0.0.1:$(get POSTGRES_PORT)/$db
-  Grafana:              http://127.0.0.1:$(get GRAFANA_PORT)  (admin / GRAFANA_ADMIN_PASSWORD)
-  Prometheus:           http://127.0.0.1:$(get PROMETHEUS_PORT)
-
-  psql shell:  ${compose[*]} exec postgres psql -U postgres -d $db
-  Cluster:     ${compose[*]} exec postgres patronictl -c /tmp/patroni.yml list
-  Stop:        ${compose[*]} down          (keeps data)
-  Wipe:        scripts/dev-setup.sh --reset (deletes lab data)
-EOF
+echo
+echo "Stack is up. Passwords are in $ENV_FILE."
+echo "  App (via PgBouncer):  postgresql://appuser:<APP_USER_PASSWORD>@127.0.0.1:$(get PGBOUNCER_PORT)/$db"
+case "$stack" in
+  two-member-ha)
+    echo "  HAProxy write/read:   127.0.0.1:$(get HAPROXY_WRITE_PORT) / 127.0.0.1:$(get HAPROXY_READ_PORT)"
+    echo "  HAProxy stats:        http://127.0.0.1:$(get HAPROXY_STATS_PORT)  ($(get HAPROXY_STATS_USERNAME) / HAPROXY_STATS_PASSWORD)" ;;
+  single-node)
+    echo "  Superuser (direct):   postgresql://postgres:<POSTGRES_PASSWORD>@127.0.0.1:$(get POSTGRES_PORT)/$db"
+    echo "  HAProxy write/read:   127.0.0.1:$(get HAPROXY_WRITE_PORT) / 127.0.0.1:$(get HAPROXY_READ_PORT)" ;;
+  single-node-no-haproxy)
+    echo "  Superuser (direct):   postgresql://postgres:<POSTGRES_PASSWORD>@127.0.0.1:$(get POSTGRES_PORT)/$db" ;;
+esac
+echo "  Grafana:              http://127.0.0.1:$(get GRAFANA_PORT)  (admin / GRAFANA_ADMIN_PASSWORD)"
+echo "  Prometheus:           http://127.0.0.1:$(get PROMETHEUS_PORT)"
+echo
+echo "  psql:     ${compose[*]} exec $pg_service psql -U postgres -d $db"
+echo "  Cluster:  ${compose[*]} exec $pg_service patronictl -c /tmp/patroni.yml list"
+echo "  Stop:     ${compose[*]} down        (keeps data)"
+echo "  Wipe:     scripts/dev-setup.sh $stack --reset   (deletes data)"
