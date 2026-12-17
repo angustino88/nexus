@@ -80,12 +80,28 @@ scripts/dev-setup.sh                         # single-node lab: prepare + start;
 scripts/dev-setup.sh single-node-no-haproxy  # same layout as single-node production
 scripts/dev-setup.sh two-member-ha           # Primary + Standby + Witness on one machine
 scripts/dev-setup.sh <stack> --prepare       # prepare + check only
-scripts/dev-setup.sh <stack> --reset         # stop and DELETE that stack's data
+scripts/dev-setup.sh <stack> --reset         # stop and DELETE that stack's data (asks to confirm)
 ```
 
 The multi-host stacks (Primary, Standby, Witness, monitoring, ingress) need
 real host addresses, so they have no automatic setup: see
 [deploy/README.md](deploy/README.md).
+
+`--reset` deletes the stack's volumes, including the database, and there is
+no backup. It lists the volumes and asks you to type the project name
+(`CONFIRM_RESET=<project>` when there is no terminal). It refuses any stack
+whose env file does not look like a loopback-only lab, because a production
+host can use the same env file name and volume names. `docker compose ... down`
+without `-v` stops a stack and keeps its data. To keep a copy of the lab
+database before a reset, dump it and restore it afterwards:
+
+```bash
+C="docker compose --env-file .env.single-node -f docker-compose.single-node-no-haproxy.yml"
+$C exec -T postgres pg_dump -U postgres -Fc appdb > appdb.dump
+scripts/dev-setup.sh single-node-no-haproxy --reset
+scripts/dev-setup.sh single-node-no-haproxy
+$C exec -T postgres pg_restore -U postgres -d appdb --no-owner < appdb.dump
+```
 
 The manual steps it performs:
 

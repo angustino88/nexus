@@ -13,7 +13,10 @@
 #
 #   (no option)  prepare, check, then start the stack
 #   --prepare    prepare and check only (no docker up)
-#   --reset      stop the stack and DELETE its volumes (all its data), then exit
+#   --reset      stop the stack and DELETE its volumes (all its data), then
+#                exit. Lists the volumes, asks you to type the project name
+#                (or CONFIRM_RESET=<project> without a terminal), and refuses
+#                stacks that are not loopback-only labs.
 #
 # The multi-host stacks (primary, standby, witness, monitoring, load-balancer)
 # need real host addresses and are set up by hand: see deploy/README.md.
@@ -25,7 +28,7 @@ stack=single-node mode=up
 for arg in "$@"; do
   case "$arg" in
     --prepare|--reset) mode=$arg ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     single-node|single-node-no-haproxy|two-member-ha) stack=$arg ;;
     *) echo "Unknown argument: $arg (use --help)" >&2; exit 2 ;;
   esac
@@ -46,9 +49,56 @@ compose=(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
 
 say() { printf '[dev-setup:%s] %s\n' "$stack" "$*"; }
 
+# Read a value from the env file (it is not sourced: values are not
+# shell-quoted).
+get() { grep -E "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2-; }
+
 if [ "$mode" = --reset ]; then
   [ -f "$ENV_FILE" ] || { say "$ENV_FILE not found; nothing to reset"; exit 0; }
-  say "Stopping the stack and deleting its volumes (all its data)"
+  project=$(get COMPOSE_PROJECT)
+  [ -n "$project" ] || { echo "COMPOSE_PROJECT is not set in $ENV_FILE" >&2; exit 1; }
+
+  # Refuse anything that does not look like a local lab. A production host
+  # can use the very same env file name, Compose file and volume names, so a
+  # reset there would silently delete the production database.
+  not_lab=()
+  for v in HOST_BIND_ADDRESS POSTGRES_BIND_ADDRESS PROMETHEUS_BIND_ADDRESS GRAFANA_BIND_ADDRESS; do
+    a=$(get "$v")
+    case "$a" in ''|127.*|localhost|::1) ;; *) not_lab+=("$v=$a (not loopback)") ;; esac
+  done
+  [ "$(get PG_ARCHIVE_MODE)" = on ] && not_lab+=("PG_ARCHIVE_MODE=on (WAL archiving to a backup repository)")
+  [ -n "$(get PGBACKREST_REPO1_HOST)" ] && not_lab+=("PGBACKREST_REPO1_HOST=$(get PGBACKREST_REPO1_HOST) (remote backup repository)")
+  if [ "${#not_lab[@]}" -gt 0 ]; then
+    echo "Refusing to reset: $ENV_FILE does not look like a local lab:" >&2
+    printf '  %s\n' "${not_lab[@]}" >&2
+    echo "This script only resets lab stacks. To delete a non-lab stack's data, do it by hand" >&2
+    echo "after taking a backup: ${compose[*]} down -v" >&2
+    exit 1
+  fi
+
+  volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" 2>/dev/null || true)
+  echo "This stops project '$project' and PERMANENTLY DELETES its data:"
+  if [ -n "$volumes" ]; then
+    printf '  volume %s\n' $volumes
+  else
+    echo "  (no volumes found for this project)"
+  fi
+  echo "There is no backup. To keep a copy first, see "pg_dump" in README.md (Single-Node Lab Quick Start)."
+
+  if [ -n "${CONFIRM_RESET:-}" ]; then
+    answer=$CONFIRM_RESET          # non-interactive use: CONFIRM_RESET=<project>
+  elif [ -t 0 ]; then
+    read -r -p "Type the project name ($project) to confirm: " answer
+  else
+    echo "No terminal to confirm on; set CONFIRM_RESET=$project to reset non-interactively." >&2
+    exit 1
+  fi
+  if [ "$answer" != "$project" ]; then
+    echo "Confirmation did not match '$project'; nothing was deleted." >&2
+    exit 1
+  fi
+
+  say "Stopping the stack and deleting its volumes"
   "${compose[@]}" --profile replica down -v --remove-orphans
   exit 0
 fi
@@ -154,9 +204,6 @@ for svc in "${wait_for[@]}"; do
 done
 "${compose[@]}" ps
 
-# Read connection values back from the env file (it is not sourced: values
-# are not shell-quoted).
-get() { grep -E "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2-; }
 db=$(get POSTGRES_DB); db=${db:-appdb}
 pg_service=${wait_for[0]}
 
