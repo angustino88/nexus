@@ -87,16 +87,28 @@ for f in patroni/ca.crt patroni/client.crt patroni/client.key \
   [ -s "tls/etcd/$f" ] || need_certs=1
 done
 if [ "$need_certs" -eq 1 ]; then
-  # A folder Docker created on an earlier failed start is empty and often
-  # root-owned: report it instead of failing later.
-  for m in "${members[@]}" patroni prometheus; do
-    d=tls/etcd/$m
-    if [ -d "$d" ] && [ ! -w "$d" ]; then
-      echo "$d exists but is not writable (Docker created it on a failed start)." >&2
-      echo "Remove it and re-run: sudo rm -rf $d" >&2
-      exit 1
-    fi
+  # When Docker starts a stack before the certificates exist, it creates
+  # every missing bind-mount source as an empty ROOT-OWNED directory: the
+  # parents tls/ and tls/etcd/, the member folders, even tls/etcd/ca/ca.crt.
+  # Find any such path and say exactly how to fix it.
+  blocked=()
+  for d in tls tls/etcd tls/etcd/ca "${members[@]/#/tls/etcd/}" tls/etcd/patroni tls/etcd/prometheus; do
+    if [ -e "$d" ] && { [ ! -d "$d" ] || [ ! -w "$d" ]; }; then blocked+=("$d"); fi
   done
+  [ -d tls/etcd/ca/ca.crt ] && blocked+=("tls/etcd/ca/ca.crt (a directory, not a file)")
+  if [ "${#blocked[@]}" -gt 0 ]; then
+    echo "Cannot write the etcd certificates; these paths were probably created by Docker:" >&2
+    printf '  %s\n' "${blocked[@]}" >&2
+    if [ -z "$(find tls -type f 2>/dev/null | head -n 1)" ]; then
+      echo "tls/ holds no files (only empty folders), so it is safe to remove. Run, then re-run this script:" >&2
+      echo "  sudo rm -rf tls" >&2
+    else
+      echo "tls/ contains files. Keep them and take ownership back, then re-run this script:" >&2
+      echo "  sudo chown -R $(id -u):$(id -g) tls" >&2
+      echo "(If tls/etcd/ca/ca.crt is a directory, remove it: sudo rm -rf tls/etcd/ca/ca.crt)" >&2
+    fi
+    exit 1
+  fi
   say "Generating etcd TLS certificates in tls/etcd"
   bash scripts/gen-etcd-certs.sh >/dev/null 2>&1 \
     || { echo "scripts/gen-etcd-certs.sh failed; run it directly to see why" >&2; exit 1; }
