@@ -11,7 +11,7 @@ x-logging: &default-logging
 
 services:
   etcd:
-    image: quay.io/coreos/etcd:v3.5.15
+    image: quay.io/coreos/etcd:v3.5.37
     restart: unless-stopped
     logging: *default-logging
     cap_drop: [ALL]
@@ -28,7 +28,6 @@ services:
       - --listen-client-urls=https://0.0.0.0:2379
       - --listen-metrics-urls=https://0.0.0.0:2381
       - --enable-grpc-gateway
-      - --enable-v2=false
       - --initial-advertise-peer-urls=https://${ETCD_ADVERTISE_ADDR}:2380
       - --listen-peer-urls=https://0.0.0.0:2380
       - --initial-cluster=${ETCD_INITIAL_CLUSTER:?Set ETCD_INITIAL_CLUSTER}

@@ -14,10 +14,7 @@ set -euo pipefail
 CONFIG=/tmp/patroni.yml
 ACTION="${1:-switchover}"
 
-# Containers created from older compose files carry PATRONI_ETCD_HOSTS and
-# PATRONI_DCS; patronictl would turn them into an extra plain-HTTP etcd v2
-# section and hang against the TLS-only etcd. Always run it without them.
-pctl() { env -u PATRONI_ETCD_HOSTS -u PATRONI_DCS patronictl -c "$CONFIG" "$@"; }
+pctl() { patronictl -c "$CONFIG" "$@"; }
 
 if [ ! -f "$CONFIG" ]; then
   PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

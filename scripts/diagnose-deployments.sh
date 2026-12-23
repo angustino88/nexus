@@ -40,11 +40,6 @@ if [ -z "$ENV_FILE" ]; then
       fi;;
   esac
 fi
-if [ -z "$ENV_FILE" ] && [ -f "$ROOT_DIR/.env" ]; then
-  # Older layout: a bare .env on each host. Rename it to .env.<template-name>.
-  echo "Using legacy $ROOT_DIR/.env; rename it to .env.<template-name> (see deploy/README.md)" >&2
-  ENV_FILE="$ROOT_DIR/.env"
-fi
 
 COMPOSE=(docker compose)
 if [ -n "$COMPOSE_PROJECT" ]; then

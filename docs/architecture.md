@@ -108,7 +108,7 @@ separate `witness`, `backup-node`, and `monitor-node` locations.
 
 | Service | Image | Role |
 |---------|-------|------|
-| `etcd` | `quay.io/coreos/etcd:v3.5.15` | Distributed configuration store for Patroni leader election |
+| `etcd` | `quay.io/coreos/etcd:v3.5.37` | Distributed configuration store for Patroni leader election |
 | `postgres` | Custom (Patroni + PG18 + pgBackRest) | Patroni-managed PostgreSQL member |
 | `postgres-replica` | Same image (profile: `replica`) | Second Patroni member — streaming replica or promoted leader |
 | `haproxy` | `haproxy:3.2-alpine` | TCP proxy with Patroni REST health checks for write/read routing |

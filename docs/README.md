@@ -17,7 +17,6 @@
 | Page | For |
 | --- | --- |
 | [Cluster operations](operations/cluster-operations.md) | Status, switchover, backups, restarts, logs |
-| [Upgrading an existing cluster](operations/upgrading.md) | Applying a new repository version to running data |
 | [Compose and diagnostics](operations/compose-and-diagnostics.md) | Env checks, project names, diagnostic scripts |
 | [Monitoring](operations/monitoring.md) | Targets, alerts, dashboards |
 | [pgBackRest over SSH](operations/pgbackrest-ssh-setup.md) | Remote backup repository |

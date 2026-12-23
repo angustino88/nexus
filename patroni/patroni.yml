@@ -8,8 +8,8 @@ restapi:
   # REST API basic auth comes from PATRONI_RESTAPI_USERNAME/PASSWORD
   # environment variables (set both or neither), never from this file.
 
-__PATRONI_DCS__:
-  hosts: __PATRONI_ETCD_HOSTS__
+__DCS_TYPE__:
+  hosts: __DCS_HOSTS__
   protocol: https
   cacert: /run/etcd-tls/ca.crt
   cert: /run/etcd-tls/client.crt

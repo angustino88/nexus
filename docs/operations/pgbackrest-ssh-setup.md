@@ -205,7 +205,7 @@ PGBACKREST_VERSION=2.59.1
 ```
 
 `PG_ARCHIVE_MODE` is read when the cluster is created. The two-member lab template
-sets it to `off`; to turn it on in an existing cluster, change the env file and
+sets it to `off`; to turn it on later, change the env file and
 run `scripts/apply-dcs-config.sh --apply`, then restart PostgreSQL.
 
 Validate and start the two-member HA stack:

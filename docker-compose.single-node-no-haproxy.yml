@@ -76,7 +76,7 @@ x-postgres-exporter: &postgres-exporter
 services:
 
   etcd:
-    image: quay.io/coreos/etcd:v3.5.15
+    image: quay.io/coreos/etcd:v3.5.37
     restart: unless-stopped
     logging: *default-logging
     cap_drop: [ALL]
@@ -93,7 +93,6 @@ services:
       - --listen-client-urls=https://0.0.0.0:2379
       - --listen-metrics-urls=https://0.0.0.0:2381
       - --enable-grpc-gateway
-      - --enable-v2=false
       - --client-cert-auth=true
       - --trusted-ca-file=/etc/etcd/tls/ca.crt
       - --initial-advertise-peer-urls=https://etcd:2380

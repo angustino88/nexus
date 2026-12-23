@@ -288,9 +288,7 @@ $C up -d --build --remove-orphans
 ```
 
 Patroni copies the `bootstrap.dcs` section of `patroni/patroni.yml` into etcd
-only when it creates the cluster. To bring a running cluster in line with the
-repository, and for notes on this version, follow
-[upgrading.md](../operations/upgrading.md):
+only when it creates the cluster. Apply later changes to it with:
 
 ```bash
 $C exec postgres bash /scripts/apply-dcs-config.sh           # show differences

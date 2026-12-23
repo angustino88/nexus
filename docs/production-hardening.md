@@ -50,8 +50,7 @@ Anyone who can use etcd's API can read and modify Patroni's cluster state.
 Keep TCP 2379 (client) and 2380 (peer) on private interfaces and allow them
 only between the database and witness hosts. `HOST_BIND_ADDRESS` must be a
 stable private address, never `0.0.0.0`; host-firewall allow-lists remain
-required. etcd v2 is disabled in the supplied profiles; verify no external
-consumer depends on v2 before rolling out that setting to an existing cluster.
+required. The etcd v2 API is disabled.
 
 The current Compose deployment uses HTTPS and mutual TLS between etcd members
 and clients. Certificates are mounted per member; Prometheus and Patroni use
@@ -74,9 +73,8 @@ this value into `pg_hba.conf` for application and physical-replication access.
 The CIDR must contain both database hosts and should be no broader than the
 private database subnet. The examples use `10.0.0.0/24`.
 
-For a newly initialized cluster, the value is applied by Patroni bootstrap. On
-an existing cluster, `bootstrap.dcs` changes are not reapplied automatically.
-Review the current configuration and update the DCS deliberately:
+The value is applied when the cluster is created. To change it later, review the
+current configuration first:
 
 On the Standby host use `.env.standby` instead of `.env.primary`.
 

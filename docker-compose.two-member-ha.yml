@@ -21,7 +21,6 @@ x-etcd-env: &etcd-env
   ETCD_LISTEN_METRICS_URLS: https://0.0.0.0:2381
   ETCD_LISTEN_PEER_URLS: https://0.0.0.0:2380
   ETCD_ENABLE_GRPC_GATEWAY: "true"
-  ETCD_ENABLE_V2: "false"
   ETCD_INITIAL_CLUSTER: etcd-primary=https://${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2380,etcd-standby=https://${ETCD_STANDBY_ADDRESS:-etcd-standby}:2380,etcd-witness=https://${ETCD_WITNESS_ADDRESS:-etcd-witness}:2380
   ETCD_INITIAL_CLUSTER_STATE: new
   ETCD_INITIAL_CLUSTER_TOKEN: pg-nexus-two-member-ha
@@ -42,7 +41,7 @@ x-etcd-env: &etcd-env
   no_proxy: "localhost,127.0.0.1,etcd-primary,etcd-standby,etcd-witness"
 
 x-etcd: &etcd
-  image: quay.io/coreos/etcd:v3.5.15
+  image: quay.io/coreos/etcd:v3.5.37
   restart: unless-stopped
   logging: *default-logging
   cap_drop: [ALL]
@@ -201,8 +200,7 @@ services:
       PATRONI_NAME: postgres-standby
       PATRONI_CONNECT_ADDRESS: postgres-standby
     volumes:
-      # Volume name kept as-is so existing standby data is not orphaned.
-      - two_member_ha_postgres_standby_v4:/var/lib/postgresql
+      - two_member_ha_postgres_standby:/var/lib/postgresql
       - ./backup:/var/lib/pgbackrest
       - ./pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
       - ./pgbackrest/known_hosts:/etc/ssh/ssh_known_hosts:ro
@@ -354,6 +352,6 @@ volumes:
   two_member_ha_etcd_standby:
   two_member_ha_etcd_witness:
   two_member_ha_postgres_primary:
-  two_member_ha_postgres_standby_v4:
+  two_member_ha_postgres_standby:
   two_member_ha_prometheus_data:
   two_member_ha_grafana_data:

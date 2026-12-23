@@ -11,8 +11,7 @@ This directory contains two deployment patterns:
 The single-machine simulation is not a replacement for separate failure domains. A
 machine failure takes down all of its containers.
 
-The Compose files no longer hard-code `container_name`, so you can launch more
-than one cluster on the same Docker host by using a different Compose project
+You can launch more than one cluster on the same Docker host by using a different Compose project
 name and a different env file for each cluster (for example
 `.env.primary-a` and `.env.primary-b`, each with its own `COMPOSE_PROJECT`).
 
@@ -170,7 +169,7 @@ ports `5500`/`5501` and PgBouncer on `6543`.
    and `standby.env.example` to `.env.standby` on the initial Standby host,
    then replace
    addresses (the "THIS HOST" section, plus matching `ETCD_INITIAL_CLUSTER`,
-   `PATRONI_ETCD_HOSTS` and `PG_*_ADDR` values on every host) and all
+   `DCS_HOSTS` and `PG_*_ADDR` values on every host) and all
    passwords. Check each file with
    `scripts/check-env.sh .env.primary docker-compose.database-host.yml`
    (or `.env.standby`). The member certificate
@@ -194,12 +193,10 @@ ports `5500`/`5501` and PgBouncer on `6543`.
    | Monitoring | `tls/etcd/prometheus/`, `tls/etcd/ca/ca.crt` |
 
    Keep `tls/etcd/ca/ca.key` off all of them. On both database hosts, also create
-   the bind-mounted files: `mkdir -p backup && touch pgbackrest/known_hosts`.
+   the bind-mounted files: `mkdir -p backup pgbackrest/ssh && touch pgbackrest/known_hosts`.
 6. Allow TCP 2379 and 2380 only between the three etcd hosts on private
    interfaces; allow TCP 5432 and 8008 between database hosts only. Never set
-   `HOST_BIND_ADDRESS=0.0.0.0` for this deployment. Check for legacy etcd v2
-   clients before applying the supplied `--enable-v2=false` setting to an
-   existing cluster.
+   `HOST_BIND_ADDRESS=0.0.0.0` for this deployment.
 7. Start the witness:
 
    ```bash

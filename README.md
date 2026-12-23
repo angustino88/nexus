@@ -81,8 +81,6 @@ Start at the [documentation index](docs/README.md). The most used pages:
 
 - [Cluster operations](docs/operations/cluster-operations.md): status,
   switchover, backups, restarts, logs
-- [Upgrading an existing cluster](docs/operations/upgrading.md): **read before
-  `git pull` on a running deployment**
 - [Parameters and sizing](docs/standard-setup.md)
 - [Architecture](docs/architecture.md)
 - [Production hardening and checklist](docs/production-hardening.md)
@@ -91,7 +89,7 @@ Start at the [documentation index](docs/README.md). The most used pages:
 
 ```text
 docker-compose.*.yml   one file per deployment mode (kept at the root: bind mounts
-                       and existing cron jobs resolve paths from here)
+                       and cron jobs resolve paths from here)
 deploy/                env templates and the multi-host procedure
 patroni/               PostgreSQL + Patroni image, cluster parameters, bootstrap SQL
 pgbouncer/ haproxy/    pooling and routing

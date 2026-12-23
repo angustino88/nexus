@@ -87,8 +87,7 @@ Port publication uses `HOST_BIND_ADDRESS`, which must be the stable private
 address on each host. Never use `0.0.0.0` for etcd, Patroni, HAProxy stats, or
 exporter management endpoints. The host/cloud firewall must additionally
 allowlist 2379/2380 only from the three etcd member addresses. The etcd v2 API
-is disabled by the supplied profiles; check for legacy v2 consumers before
-recreating an existing cluster with this setting. Configure etcd cluster peer
+is disabled. Configure etcd cluster peer
 URLs as HTTPS, use SANs matching the advertised private IP/DNS names, and
 install per-member certificates before starting or recreating any member.
 

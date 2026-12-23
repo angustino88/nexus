@@ -81,9 +81,9 @@ more. At 0.5 CPU, `pgbench -S` through both reached 10k transactions/s; at 1 CPU
 | HA | `failsafe_mode`, `use_pg_rewind`, `use_slots` | on |
 | | `ttl` / `loop_wait` / `retry_timeout` | 20 s / 4 s / 8 s |
 
-Patroni writes these to etcd only when it creates the cluster. Apply a change
-to a running cluster with `scripts/apply-dcs-config.sh`
-([upgrading](operations/upgrading.md)).
+Patroni writes these to etcd only when it creates the cluster. Apply a later
+change with `scripts/apply-dcs-config.sh`
+([how](operations/cluster-operations.md#change-postgresql-settings)).
 A change to `timezone` also needs a PgBouncer restart, because PgBouncer
 reports the server parameters it saw first.
 

@@ -26,8 +26,7 @@ If the change affects failover, stop the leader and check that clients recover
   `deploy/*.env.example`, and to the entrypoint that uses it. `lint.sh` fails on
   template keys that no Compose file reads.
 - **Changed `bootstrap.dcs` or `bootstrap.sh`?** Running clusters do not pick it up.
-  Describe the step for them in
-  [upgrading.md](docs/operations/upgrading.md).
+  Describe the step for them in the pull request.
 - **Performance changes need a measurement.** Put the reason next to the value,
   as `patroni/patroni.yml` does. When you use `pgbench -M prepared` through
   PgBouncer, keep clients (`-c`) below `default_pool_size`: `pgbench` blocks while
