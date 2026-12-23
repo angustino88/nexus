@@ -6,6 +6,22 @@ operator's responsibility. The stack is self-managed infrastructure and does
 not provide the service-level guarantees or automated lifecycle management of
 Amazon RDS/Aurora or Azure Database for PostgreSQL.
 
+## Production Checklist
+
+- [ ] Every `CHANGE_ME` replaced; `scripts/check-env.sh` reports no errors
+- [ ] `HOST_BIND_ADDRESS` is a private address, and the host firewall allows only
+      the [documented flows](deployment/multi-host-ha.md#host-level-checks)
+- [ ] `tls/etcd/ca/ca.key` moved off the hosts; certificate expiry in the calendar
+- [ ] Memory and `POSTGRES_*` values match the host
+      ([sizing](standard-setup.md#host-sizing-envsingle-node))
+- [ ] pgBackRest repository on another machine, stanza created, backups scheduled
+- [ ] A restore, including point-in-time recovery, tested on separate machines
+- [ ] `pg_stat_archiver.failed_count` stays at 0
+- [ ] Alerts reach a person (Alertmanager or Grafana alerting; not included)
+- [ ] `statement_timeout` (10 min) and `idle_in_transaction_session_timeout`
+      (5 min) suit the workload
+- [ ] HA only: failover tested with the real application, which retries connections
+
 ## Network Exposure
 
 All production Compose files require `HOST_BIND_ADDRESS`. Docker publishes
@@ -30,7 +46,7 @@ allowlist in [multi-host-ha.md](deployment/multi-host-ha.md) on every host.
 
 ### etcd control-plane exposure
 
-etcd's unauthenticated v3 API can read and modify Patroni's cluster state.
+Anyone who can use etcd's API can read and modify Patroni's cluster state.
 Keep TCP 2379 (client) and 2380 (peer) on private interfaces and allow them
 only between the database and witness hosts. `HOST_BIND_ADDRESS` must be a
 stable private address, never `0.0.0.0`; host-firewall allow-lists remain
@@ -68,7 +84,7 @@ On the Standby host use `.env.standby` instead of `.env.primary`.
 docker compose --env-file .env.primary -f docker-compose.database-host.yml \
   exec postgres patronictl -c /tmp/patroni.yml show-config
 docker compose --env-file .env.primary -f docker-compose.database-host.yml \
-  exec postgres patronictl -c /tmp/patroni.yml edit-config
+  exec postgres bash /scripts/apply-dcs-config.sh --with-hba   # differences only
 ```
 
 Ensure the resulting `pg_hba` rules allow `replicator` from the configured
@@ -131,6 +147,8 @@ Critical alerts:
 - `PatroniNoLeader`
 - `EtcdNoLeader`
 - `HAProxyBackendDown`
+- `PatroniMultipleLeaders`
+- `PostgresWalArchivingFailing`
 
 Warning alerts:
 
@@ -139,6 +157,8 @@ Warning alerts:
 - `PgBouncerClientsWaiting`
 - `PgBouncerDown`
 - `PostgresCacheHitLow`
+- `PostgresReplicationSlotInactive`
+- `PatroniPendingRestart`
 
 Prometheus evaluates and displays these alerts, but no Alertmanager is deployed
 yet. They do not send email, Teams, Slack, PagerDuty, or other notifications
@@ -178,8 +198,8 @@ shows no data.
 
 Before claiming managed-cloud parity, implement and test:
 
-- TLS with certificate validation for PostgreSQL, PgBouncer, Patroni, etcd,
-  exporters, and HAProxy traffic
+- TLS with certificate validation for PostgreSQL, PgBouncer, Patroni REST,
+  exporters, and HAProxy traffic (etcd already uses mutual TLS)
 - a secrets manager and documented credential rotation
 - Alertmanager with a tested on-call receiver and inhibition/routing policy
 - centralized logs with retention and access controls

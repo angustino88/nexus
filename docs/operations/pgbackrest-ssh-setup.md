@@ -34,7 +34,7 @@ deployment, use `docker-compose.database-host.yml` and the `postgres` service.
 Configure the SSH files independently on each database host, but point both
 hosts to the same remote repository.
 
-Run on `HC-C-010V3` as an administrative user:
+Run on the backup host as an administrative user:
 
 ```bash
 sudo apt update
@@ -110,7 +110,7 @@ docker compose --env-file .env.two-member-ha \
 ```
 
 If either container differs from the repository host, set
-`PGBACKREST_VERSION` in the `.env` file to the repository host's version (it is
+`PGBACKREST_VERSION` in the env file to the repository host's version (it is
 passed to the `PGBACKREST_VERSION` build argument of `patroni/Dockerfile`; empty
 installs the latest packaged version), then rebuild the database services:
 
@@ -136,7 +136,7 @@ chmod 644 pgbackrest/known_hosts
 
 Verify the host fingerprint before trusting `known_hosts`. Use an empty key
 passphrase because pgBackRest runs unattended. Never commit the private key or
-put it in `.env`.
+put it in an env file.
 
 Copy the public key using your personal administrative account, then install it
 for the remote runtime account:
@@ -162,6 +162,8 @@ docker compose --env-file .env.two-member-ha \
 docker compose --env-file .env.two-member-ha \
   -f docker-compose.two-member-ha.yml exec postgres-standby \
   sh -c 'ls -l /var/lib/postgresql/.ssh /etc/ssh/ssh_known_hosts'
+```
+
 The Compose mounts are:
 
 - `pgbackrest/ssh` -> `/run/pgbackrest-ssh-source` (read-only). The entrypoint
@@ -193,6 +195,7 @@ container, and the remote firewall. Fix SSH before running pgBackRest.
 Set these values in the database host env file (`.env.primary` / `.env.standby`, or `.env.two-member-ha` for the local test):
 
 ```dotenv
+PG_ARCHIVE_MODE=on
 PGBACKREST_STANZA=main
 PGBACKREST_REPO1_HOST=<host>
 PGBACKREST_REPO1_HOST_USER=pgbackrest
@@ -200,6 +203,10 @@ PGBACKREST_REPO1_PATH=/srv/pgbackrest
 PGBACKREST_REPO1_HOST_PORT=22
 PGBACKREST_VERSION=2.59.1
 ```
+
+`PG_ARCHIVE_MODE` is read when the cluster is created. The two-member lab template
+sets it to `off`; to turn it on in an existing cluster, change the env file and
+run `scripts/apply-dcs-config.sh --apply`, then restart PostgreSQL.
 
 Validate and start the two-member HA stack:
 
@@ -250,7 +257,7 @@ docker compose --env-file .env.two-member-ha \
   pgbackrest --stanza=main info
 ```
 
-Check the backup directly on `HC-C-010V3`:
+Check the backup directly on the backup host:
 
 ```bash
 sudo -u pgbackrest pgbackrest \
@@ -472,7 +479,7 @@ named `primary`.
 - Use the dedicated `pgbackrest` account for runtime repository operations.
 - Use a personal administrative account only for initial remote setup.
 - Verify the remote host fingerprint before trusting `known_hosts`.
-- Do not commit `pgbackrest/ssh/id_ed25519` or put it in `.env`.
+- Do not commit `pgbackrest/ssh/id_ed25519` or put it in an env file.
 - Keep the repository on persistent storage with restricted permissions.
 - Do not run pgBackRest as `root`.
 - Periodically test a restore, not only backup creation and `verify`.

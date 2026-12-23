@@ -28,32 +28,43 @@ PgBouncer ──► PostgreSQL 18 (Patroni, one member) ──► etcd (mTLS)
 
 ## Host Sizing (`.env.single-node`)
 
-| Host RAM | `POSTGRES_MEM_LIMIT` | `POSTGRES_SHARED_BUFFERS` | `POSTGRES_EFFECTIVE_CACHE_SIZE` |
-| --- | --- | --- | --- |
-| 8 GB | `4g` | `1GB` | `3GB` |
-| 16 GB | `10g` | `2560MB` | `7680MB` |
-| 32 GB | `22g` | `5632MB` | `16GB` |
+| Host RAM | `POSTGRES_MEM_LIMIT` | `POSTGRES_SHARED_BUFFERS` | `POSTGRES_EFFECTIVE_CACHE_SIZE` | `POSTGRES_WORK_MEM` | `POSTGRES_MAINTENANCE_WORK_MEM` | `POSTGRES_MAX_WAL_SIZE` |
+| --- | --- | --- | --- | --- | --- | --- |
+| 8 GB | `4g` | `1GB` | `3GB` | `8MB` | `256MB` | `4GB` |
+| 16 GB | `10g` | `2560MB` | `7680MB` | `16MB` | `512MB` | `8GB` |
+| 32 GB | `22g` | `5632MB` | `16GB` | `32MB` | `1GB` | `16GB` |
 
 Rule: memory limit about 60-70% of host RAM, `shared_buffers` about 25% of
 the limit, `effective_cache_size` about 75% of the limit.
-`POSTGRES_CPU_LIMIT` is the number of cores given to PostgreSQL.
+`work_mem` applies per sort or hash, several times per query: raise it in small
+steps and watch `log_temp_files`. The last three columns are starting points, not
+measured optima. `POSTGRES_CPU_LIMIT` is the number of cores given to
+PostgreSQL. `max_wal_size` needs that much free disk on top of the data.
+
+These values take effect when the cluster is created. Later, change the env file
+and run `scripts/apply-dcs-config.sh`
+([how](operations/cluster-operations.md#change-postgresql-settings)).
+
+PgBouncer and HAProxy get 1 CPU each. PgBouncer is single-threaded and cannot use
+more. At 0.5 CPU, `pgbench -S` through both reached 10k transactions/s; at 1 CPU,
+14k (32 clients, two-member stack, 4-core machine).
 
 ## PostgreSQL 18 (`patroni/patroni.yml`)
 
 | Area | Parameter | Value |
 | --- | --- | --- |
-| Connections | `max_connections` | 150 (PgBouncer multiplexes clients onto these) |
+| Connections | `max_connections` | from the env file (150). PgBouncer multiplexes clients onto these |
 | Memory | `shared_buffers`, `effective_cache_size` | from `.env.single-node` |
-| | `work_mem` / `maintenance_work_mem` | 8MB / 256MB |
+| | `work_mem` / `maintenance_work_mem` | from the env file (8MB / 256MB) |
 | | `huge_pages` | try |
 | WAL | `wal_compression` | zstd |
 | | `checkpoint_timeout` / `checkpoint_completion_target` | 15min / 0.9 |
-| | `min_wal_size` / `max_wal_size` / `wal_keep_size` | 512MB / 4GB / 1GB |
+| | `min_wal_size` / `max_wal_size` / `wal_keep_size` | 512MB / from the env file (4GB) / 1GB |
 | | `max_slot_wal_keep_size` | 16GB (an abandoned slot cannot fill the disk) |
 | I/O (SSD/NVMe) | `random_page_cost` | 1.1 |
 | | `effective_io_concurrency` / `maintenance_io_concurrency` | 200 / 200 |
 | | `io_method` | worker (PostgreSQL 18 default) |
-| Planner | `default_statistics_target` | 500 |
+| Planner | `default_statistics_target` | 100 (PostgreSQL default). Raise it per column where estimates are wrong. A global 500 cut throughput of an unprepared two-table join by 25% (9.7k to 7.2k tps) |
 | | `jit` | off (OLTP) |
 | Parallelism | `max_worker_processes` / `max_parallel_workers` / `max_parallel_workers_per_gather` | 6 / 4 / 2 |
 | Time | `timezone` / `log_timezone` | UTC (exactly `UTC`: drivers send `SET TIME ZONE` per connection otherwise) |
@@ -68,10 +79,11 @@ the limit, `effective_cache_size` about 75% of the limit.
 | | `track_io_timing`, `log_lock_waits`, `log_checkpoints` | on |
 | | `log_autovacuum_min_duration` | 250 ms |
 | HA | `failsafe_mode`, `use_pg_rewind`, `use_slots` | on |
+| | `ttl` / `loop_wait` / `retry_timeout` | 20 s / 4 s / 8 s |
 
 Patroni writes these to etcd only when it creates the cluster. Apply a change
-to a running cluster with `patronictl edit-config`
-([single-node guide, Updating](deployment/single-node-no-haproxy.md#updating)).
+to a running cluster with `scripts/apply-dcs-config.sh`
+([upgrading](operations/upgrading.md)).
 A change to `timezone` also needs a PgBouncer restart, because PgBouncer
 reports the server parameters it saw first.
 
