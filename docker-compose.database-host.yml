@@ -41,7 +41,6 @@ services:
       - --quota-backend-bytes=${ETCD_BACKEND_QUOTA_BYTES:-8589934592}
       - --experimental-initial-corrupt-check=true
       - --host-whitelist=${ETCD_NAME},localhost,127.0.0.1,${ETCD_ADVERTISE_ADDR}
-      - --cors=
       - --cert-file=/etc/etcd/tls/server.crt
       - --key-file=/etc/etcd/tls/server.key
       - --client-cert-auth=true
@@ -102,14 +101,19 @@ services:
       PG_EXPORTER_PASSWORD: ${PG_EXPORTER_PASSWORD:?Set PG_EXPORTER_PASSWORD}
       POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
       POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+      POSTGRES_MAX_CONNECTIONS: ${POSTGRES_MAX_CONNECTIONS:-150}
+      POSTGRES_WORK_MEM: ${POSTGRES_WORK_MEM:-8MB}
+      POSTGRES_MAINTENANCE_WORK_MEM: ${POSTGRES_MAINTENANCE_WORK_MEM:-256MB}
+      POSTGRES_MAX_WAL_SIZE: ${POSTGRES_MAX_WAL_SIZE:-4GB}
       PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
       PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
       PATRONI_NAME: ${PATRONI_NAME:?Set PATRONI_NAME}
       PATRONI_CONNECT_ADDRESS: ${PATRONI_CONNECT_ADDRESS:?Set PATRONI_CONNECT_ADDRESS}
-      DCS_TYPE: etcd
+      DCS_TYPE: etcd3
       DCS_HOSTS: ${PATRONI_ETCD_HOSTS:?Set PATRONI_ETCD_HOSTS}
       PATRONI_NOFAILOVER: ${PATRONI_NOFAILOVER:-false}
       PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD:?Set REPLICATOR_PASSWORD}
+      PG_ARCHIVE_MODE: ${PG_ARCHIVE_MODE:-on}
       PGBACKREST_STANZA: ${PGBACKREST_STANZA:-main}
       PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
       PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER:-}
@@ -157,7 +161,7 @@ services:
       dockerfile: haproxy/Dockerfile.prod
     restart: unless-stopped
     mem_limit: ${HAPROXY_MEM_LIMIT:-256m}
-    cpus: ${HAPROXY_CPU_LIMIT:-0.5}
+    cpus: ${HAPROXY_CPU_LIMIT:-1}
     logging: *default-logging
     depends_on:
       - postgres
@@ -190,7 +194,7 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${PGBOUNCER_MEM_LIMIT:-256m}
-    cpus: ${PGBOUNCER_CPU_LIMIT:-0.5}
+    cpus: ${PGBOUNCER_CPU_LIMIT:-1}
     depends_on:
       - haproxy
     environment:

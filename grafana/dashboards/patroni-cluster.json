@@ -88,7 +88,7 @@
       "id": 11, "title": "WAL Bytes / sec (primary)", "type": "timeseries",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "expr": "rate(pg_stat_wal_bytes_total[5m])", "legendFormat": "{{instance}}", "refId": "A" }],
+      "targets": [{ "expr": "rate(patroni_xlog_location[5m]) and on (instance) patroni_primary == 1", "legendFormat": "{{instance}}", "refId": "A" }],
       "fieldConfig": { "defaults": { "unit": "Bps", "custom": { "drawStyle": "line", "fillOpacity": 15, "lineWidth": 2, "spanNulls": true }, "color": { "mode": "palette-classic" } }, "overrides": [] },
       "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["mean", "max"] } }
     },

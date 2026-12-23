@@ -39,7 +39,6 @@ services:
       - --quota-backend-bytes=${ETCD_BACKEND_QUOTA_BYTES:-8589934592}
       - --experimental-initial-corrupt-check=true
       - --host-whitelist=${ETCD_NAME},localhost,127.0.0.1,${ETCD_ADVERTISE_ADDR}
-      - --cors=
       - --cert-file=/etc/etcd/tls/server.crt
       - --key-file=/etc/etcd/tls/server.key
       - --client-cert-auth=true

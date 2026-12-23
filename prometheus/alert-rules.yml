@@ -13,7 +13,8 @@ groups:
           description: "postgres_exporter has reported pg_up=0 for at least 1 minute. Verify the container, network, and pg_hba rules."
 
       - alert: PatroniNoLeader
-        expr: sum(patroni_primary) < 1
+        # absent(): with every member down there is no series to sum.
+        expr: sum(patroni_primary) < 1 or absent(patroni_primary)
         for: 45s
         labels:
           severity: critical
@@ -21,6 +22,26 @@ groups:
         annotations:
           summary: "No Patroni leader in the cluster"
           description: "No Patroni member is reporting primary role. Applications cannot write. Check Patroni logs, etcd quorum, and network partitions."
+
+      - alert: PatroniMultipleLeaders
+        expr: sum(patroni_primary) > 1
+        for: 30s
+        labels:
+          severity: critical
+          component: patroni
+        annotations:
+          summary: "More than one Patroni member reports the primary role"
+          description: "Possible split brain. Stop writes, compare timelines with patronictl list, and fence the stale member."
+
+      - alert: PostgresWalArchivingFailing
+        expr: increase(pg_stat_archiver_failed_count[15m]) > 0
+        for: 15m
+        labels:
+          severity: critical
+          component: backup
+        annotations:
+          summary: "WAL archiving is failing ({{ $labels.instance }})"
+          description: "Backups cannot be restored to recent points in time, and pg_wal grows until the disk is full. Check the pgBackRest repository and pg_stat_archiver."
 
       - alert: EtcdNoLeader
         expr: etcd_server_has_leader == 0
@@ -54,6 +75,26 @@ groups:
         annotations:
           summary: "Replica {{ $labels.instance }} lag > 60s"
           description: "Streaming replication is lagging. Investigate network, checkpoint activity, and long-running queries on the replica."
+
+      - alert: PostgresReplicationSlotInactive
+        expr: pg_replication_slots_active == 0
+        for: 15m
+        labels:
+          severity: warning
+          component: replication
+        annotations:
+          summary: "Replication slot {{ $labels.slot_name }} has no consumer ({{ $labels.instance }})"
+          description: "The replica or consumer is gone and WAL is being retained for it (up to max_slot_wal_keep_size, 16GB). Restore the consumer or drop the slot."
+
+      - alert: PatroniPendingRestart
+        expr: patroni_pending_restart == 1
+        for: 1h
+        labels:
+          severity: warning
+          component: patroni
+        annotations:
+          summary: "{{ $labels.instance }} needs a PostgreSQL restart to apply its configuration"
+          description: "A changed parameter is not active yet. Restart in a maintenance window with patronictl restart."
 
       - alert: PostgresConnectionsHigh
         expr: sum(pg_stat_database_numbackends) by (instance) / max(pg_settings_max_connections) by (instance) > 0.85

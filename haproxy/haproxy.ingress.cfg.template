@@ -3,7 +3,6 @@ global
     maxconn 4000
     nbthread 2
 
-
 defaults
     log global
     mode tcp
@@ -22,10 +21,10 @@ frontend database
 
 backend pgbouncer_nodes
     balance leastconn
-    option httpchk GET /primary
-    http-check expect status 200
-    server primary-pgbouncer ${PRIMARY_PGBOUNCER_ADDR}:${PRIMARY_PGBOUNCER_PORT} check port 8008
-    server standby-pgbouncer ${STANDBY_PGBOUNCER_ADDR}:${STANDBY_PGBOUNCER_PORT} check port 8008
+    # Check PgBouncer itself (TCP), not the Patroni role: each PgBouncer reaches
+    # the current leader through its own host's HAProxy, so both can serve.
+    server primary-pgbouncer ${PRIMARY_PGBOUNCER_ADDR}:${PRIMARY_PGBOUNCER_PORT} check
+    server standby-pgbouncer ${STANDBY_PGBOUNCER_ADDR}:${STANDBY_PGBOUNCER_PORT} check
 
 frontend stats
     mode http

@@ -29,6 +29,10 @@ x-postgres-env: &postgres-env
   PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD:?Set REPLICATOR_PASSWORD}
   POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
   POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
+  POSTGRES_MAX_CONNECTIONS: ${POSTGRES_MAX_CONNECTIONS:-150}
+  POSTGRES_WORK_MEM: ${POSTGRES_WORK_MEM:-8MB}
+  POSTGRES_MAINTENANCE_WORK_MEM: ${POSTGRES_MAINTENANCE_WORK_MEM:-256MB}
+  POSTGRES_MAX_WAL_SIZE: ${POSTGRES_MAX_WAL_SIZE:-4GB}
   DCS_TYPE: etcd3
   DCS_HOSTS: etcd:2379
   PATRONI_NOFAILOVER: "false"
@@ -260,8 +264,6 @@ services:
     environment:
       NO_PROXY: "localhost,127.0.0.1,postgres-exporter,postgres-replica-exporter,pgbouncer-exporter,postgres,postgres-replica"
       no_proxy: "localhost,127.0.0.1,postgres-exporter,postgres-replica-exporter,pgbouncer-exporter,postgres,postgres-replica"
-      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:-}
-      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:-}
     ports:
       - "${PROMETHEUS_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"
     volumes:

@@ -5,6 +5,11 @@ FROM postgres:18-bookworm
 # (installed as pgbackrest=2.59.0-*, so it must still be published there).
 ARG PGBACKREST_VERSION=
 
+# Pinned: an unpinned install would move a running cluster to a new major
+# version (5.x) on the next image rebuild. Read the release notes, test a
+# failover, then upgrade one member at a time.
+ARG PATRONI_VERSION=4.1.5
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         "pgbackrest${PGBACKREST_VERSION:+=${PGBACKREST_VERSION}-*}" \
@@ -13,7 +18,7 @@ RUN apt-get update \
         python3 \
         python3-pip \
     && python3 -m pip install --break-system-packages --no-cache-dir \
-        'patroni[etcd3]' \
+        "patroni[etcd3]==${PATRONI_VERSION}" \
         'psycopg[binary]' \
     && rm -rf /var/lib/apt/lists/*
 

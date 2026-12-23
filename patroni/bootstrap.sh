@@ -70,6 +70,12 @@ GRANT SELECT ON ALL TABLES IN SCHEMA app TO app_readonly;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA app
   GRANT SELECT ON TABLES TO app_readonly;
 
+-- Default privileges apply per creating role. The application (appuser) creates
+-- its own tables, in app or public, so cover it as well as app_role; otherwise
+-- app_readonly cannot read anything the application created.
+ALTER DEFAULT PRIVILEGES FOR ROLE appuser, app_role
+  GRANT SELECT ON TABLES TO app_readonly;
+
 -- Monitoring
 GRANT pg_monitor TO postgres_exporter;
 

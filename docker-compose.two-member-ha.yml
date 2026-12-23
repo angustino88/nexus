@@ -84,9 +84,14 @@ x-postgres-env: &postgres-env
   PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD:?Set REPLICATOR_PASSWORD}
   POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
   POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
-  DCS_TYPE: etcd
+  POSTGRES_MAX_CONNECTIONS: ${POSTGRES_MAX_CONNECTIONS:-150}
+  POSTGRES_WORK_MEM: ${POSTGRES_WORK_MEM:-8MB}
+  POSTGRES_MAINTENANCE_WORK_MEM: ${POSTGRES_MAINTENANCE_WORK_MEM:-256MB}
+  POSTGRES_MAX_WAL_SIZE: ${POSTGRES_MAX_WAL_SIZE:-4GB}
+  DCS_TYPE: etcd3
   DCS_HOSTS: ${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2379,${ETCD_STANDBY_ADDRESS:-etcd-standby}:2379,${ETCD_WITNESS_ADDRESS:-etcd-witness}:2379
   PATRONI_NOFAILOVER: ${PATRONI_NOFAILOVER:-false}
+  PG_ARCHIVE_MODE: ${PG_ARCHIVE_MODE:-on}
   PGBACKREST_STANZA: ${PGBACKREST_STANZA:-main}
   PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
   PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER:-}
@@ -213,7 +218,7 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${HAPROXY_MEM_LIMIT:-256m}
-    cpus: ${HAPROXY_CPU_LIMIT:-0.5}
+    cpus: ${HAPROXY_CPU_LIMIT:-1}
     depends_on:
       - postgres-primary
       - postgres-standby
@@ -246,7 +251,7 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${PGBOUNCER_MEM_LIMIT:-256m}
-    cpus: ${PGBOUNCER_CPU_LIMIT:-0.5}
+    cpus: ${PGBOUNCER_CPU_LIMIT:-1}
     depends_on:
       - haproxy
     environment:
@@ -316,8 +321,6 @@ services:
     environment:
       NO_PROXY: "localhost,127.0.0.1,prometheus,postgres-primary-exporter,postgres-standby-exporter,pgbouncer-exporter,postgres-primary,postgres-standby,haproxy,pgbouncer"
       no_proxy: "localhost,127.0.0.1,prometheus,postgres-primary-exporter,postgres-standby-exporter,pgbouncer-exporter,postgres-primary,postgres-standby,haproxy,pgbouncer"
-      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
-      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
     ports:
       - "${HOST_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-9091}:9090"
     volumes:

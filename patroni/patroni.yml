@@ -14,13 +14,14 @@ __PATRONI_DCS__:
   cacert: /run/etcd-tls/ca.crt
   cert: /run/etcd-tls/client.crt
   key: /run/etcd-tls/client.key
-  retry_timeout: 10
 
 bootstrap:
   dcs:
+    # Patroni requires loop_wait + 2 * retry_timeout <= ttl and silently rewrites
+    # values that break the rule (5/10 with ttl 20 became loop_wait 1).
     ttl: 20
-    loop_wait: 5
-    retry_timeout: 10
+    loop_wait: 4
+    retry_timeout: 8
     maximum_lag_on_failover: 33554432
     # Keep the primary writable during a short etcd outage as long as it can
     # still reach every member it knows about (always true on a single node).
@@ -35,15 +36,15 @@ bootstrap:
         wal_level: replica
         hot_standby: 'on'
         hot_standby_feedback: 'on'
-        max_connections: 150
+        max_connections: __POSTGRES_MAX_CONNECTIONS__
         max_wal_senders: 10
         max_replication_slots: 10
 
         # --- Memory ---
         shared_buffers: __POSTGRES_SHARED_BUFFERS__
         effective_cache_size: __POSTGRES_EFFECTIVE_CACHE_SIZE__
-        work_mem: 8MB
-        maintenance_work_mem: 256MB
+        work_mem: __POSTGRES_WORK_MEM__
+        maintenance_work_mem: __POSTGRES_MAINTENANCE_WORK_MEM__
         huge_pages: try
 
         # --- WAL / Checkpoints ---
@@ -56,7 +57,7 @@ bootstrap:
         checkpoint_timeout: 15min
         checkpoint_completion_target: 0.9
         min_wal_size: 512MB
-        max_wal_size: 4GB
+        max_wal_size: __POSTGRES_MAX_WAL_SIZE__
         archive_mode: '__PG_ARCHIVE_MODE__'
         archive_command: 'pgbackrest --stanza=__PGBACKREST_STANZA__ archive-push %p'
         archive_timeout: 300s
@@ -66,7 +67,10 @@ bootstrap:
         effective_io_concurrency: 200
         # PG18 default 16. Prefetch depth for VACUUM, ANALYZE and CREATE INDEX on SSD/NVMe.
         maintenance_io_concurrency: 200
-        default_statistics_target: 500
+        # PostgreSQL default. A global 500 made planning of unprepared joins ~35%
+        # slower; raise it per column where estimates are wrong:
+        #   ALTER TABLE t ALTER COLUMN c SET STATISTICS 500; ANALYZE t;
+        default_statistics_target: 100
 
         # --- Parallelism ---
         max_worker_processes: 6

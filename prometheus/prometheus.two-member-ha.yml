@@ -24,9 +24,6 @@ scrape_configs:
   - job_name: patroni
     metrics_path: /metrics
     scrape_interval: 10s
-    basic_auth:
-      username: ${PATRONI_RESTAPI_USERNAME}
-      password: ${PATRONI_RESTAPI_PASSWORD}
     static_configs:
       - targets:
           - postgres-primary:8008
@@ -43,7 +40,8 @@ scrape_configs:
       ca_file: /tmp/etcd-ca/ca.crt
       cert_file: /tmp/etcd-tls/client.crt
       key_file: /tmp/etcd-tls/client.key
-      server_name: etcd-witness
     static_configs:
       - targets:
+          - etcd-primary:2381
+          - etcd-standby:2381
           - etcd-witness:2381
