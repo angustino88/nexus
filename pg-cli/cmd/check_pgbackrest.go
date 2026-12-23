@@ -1,9 +1,9 @@
 package cmd
 
 import (
-	"pg-nexus-cli/internal/config"
 	"fmt"
 	"github.com/spf13/cobra"
+	"pg-nexus-cli/internal/config"
 )
 
 var checkCmd = &cobra.Command{Use: "check", Short: "Validate the pgBackRest repository and archive", RunE: runCheck}

@@ -96,13 +96,13 @@ func newCommandReport(args []string) *commandReport {
 		role = cfg.DevPGRole
 		password = cfg.DevPGPassword
 		if cfg.DevPGContainer != "" {
-			host = cfg.DevPGSSHHost
+			host = cfg.Host
 			if containerPort, ok := discoverContainerPort(cfg); ok {
 				port = containerPort
 			}
 		}
 		if host == "" {
-			host = cfg.DevPGSSHHost
+			host = cfg.Host
 		}
 	}
 	userInfo := url.User(role)
@@ -125,12 +125,7 @@ func newCommandReport(args []string) *commandReport {
 }
 
 func discoverContainerPort(cfg *config.Config) (string, bool) {
-	devCfg := *cfg
-	devCfg.Host = cfg.DevPGSSHHost
-	devCfg.Port = cfg.DevPGSSHPort
-	devCfg.User = cfg.DevPGSSHUser
-	devCfg.Password = cfg.DevPGSSHPassword
-	client, err := sshutil.NewSSHClient(&devCfg)
+	client, err := sshutil.NewSSHClient(cfg)
 	if err != nil {
 		return "", false
 	}

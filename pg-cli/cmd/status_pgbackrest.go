@@ -1,9 +1,9 @@
 package cmd
 
 import (
-	"pg-nexus-cli/internal/config"
 	"fmt"
 	"github.com/spf13/cobra"
+	"pg-nexus-cli/internal/config"
 )
 
 var statusCmd = &cobra.Command{Use: "status", Short: "Show pgBackRest repository status", RunE: runStatus}

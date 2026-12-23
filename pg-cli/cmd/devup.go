@@ -171,7 +171,7 @@ func removeDevPath(client *ssh.Client, cfg *config.Config, path string) error {
 	if cfg.DevPGContainer != "" {
 		return runRemoteProcess(client, "docker", "exec", "--user", "postgres", cfg.DevPGContainer, "rm", "-rf", path)
 	}
-	return runRemoteCommand(client, cfg.DevPGSSHRunAs, cfg.DevPGBinDir, "rm", "-rf", path)
+	return runRemoteCommand(client, cfg.RunAs, cfg.DevPGBinDir, "rm", "-rf", path)
 }
 
 func temporaryPostgreSQLLog(client *ssh.Client, cfg *config.Config, dataDir string) string {
@@ -232,13 +232,13 @@ func verifyTemporaryDataDir(client *ssh.Client, cfg *config.Config, dataDir stri
 }
 
 func validateDevPGConfig(cfg *config.Config) error {
-	if cfg.DevPGSSHHost == "" || cfg.DevPGSSHUser == "" {
+	if cfg.Host == "" || cfg.User == "" {
 		return fmt.Errorf("DEV_PG_SSH_HOST and DEV_PG_SSH_USER are required")
 	}
-	if cfg.DevPGSSHPassword == "" {
+	if cfg.Password == "" {
 		return fmt.Errorf("DEV_PG_SSH_PASSWORD is required")
 	}
-	if cfg.DevPGSSHRunAs == "" {
+	if cfg.RunAs == "" {
 		return fmt.Errorf("DEV_PG_RUN_AS_USER must not be empty")
 	}
 	if cfg.DevPGContainer == "" && cfg.DevPGBinDir == "" {
@@ -287,7 +287,7 @@ func restoreDevPGBackRest(cfg *config.Config, backupSet string) error {
 		return fmt.Errorf("check pgBackRest repository: %w", err)
 	}
 
-	reportPrintf("Stopping PostgreSQL on %s ...\n", cfg.DevPGSSHHost)
+	reportPrintf("Stopping PostgreSQL on %s ...\n", cfg.Host)
 	if err := stopDevPostgreSQL(sshClient, cfg); err != nil {
 		return fmt.Errorf("stop dev PostgreSQL: %w", err)
 	}
@@ -337,7 +337,7 @@ func runDevCommand(client *ssh.Client, cfg *config.Config, name string, args ...
 		containerArgs := append([]string{"exec", "--user", "postgres", cfg.DevPGContainer, name}, args...)
 		return runRemoteProcess(client, append([]string{"docker"}, containerArgs...)...)
 	}
-	return runRemoteCommand(client, cfg.DevPGSSHRunAs, cfg.DevPGBinDir, name, args...)
+	return runRemoteCommand(client, cfg.RunAs, cfg.DevPGBinDir, name, args...)
 }
 
 func isProtectedContainer(name string) bool {

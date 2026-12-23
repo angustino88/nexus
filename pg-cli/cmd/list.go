@@ -1,10 +1,10 @@
 package cmd
 
 import (
-	"pg-nexus-cli/internal/config"
 	"fmt"
 	"github.com/spf13/cobra"
 	"os"
+	"pg-nexus-cli/internal/config"
 )
 
 var listCmd = &cobra.Command{
