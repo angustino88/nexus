@@ -11,7 +11,10 @@ defaults
     timeout client 30m
     timeout server 30m
     timeout check 5s
-    default-server inter 2s fall 2 rise 2
+    # on-marked-down: when a member stops being the leader, close its sessions so
+    # clients reconnect to the new one. Without it, connections to a hung or
+    # partitioned old leader stay open until "timeout server" (30 minutes).
+    default-server inter 2s fall 2 rise 2 on-marked-down shutdown-sessions
     option clitcpka
     option srvtcpka
 
@@ -37,6 +40,9 @@ backend pg_write_back
 
 frontend pg_read_front
     bind *:5433
+    # No replica available (single member, or during a failover): serve reads
+    # from the leader instead of refusing them.
+    use_backend pg_write_back if { nbsrv(pg_read_back) eq 0 }
     default_backend pg_read_back
 
 backend pg_read_back
@@ -45,4 +51,4 @@ backend pg_read_back
     http-check send hdr Authorization "Basic ${PATRONI_RESTAPI_AUTH}"
     http-check expect status 200
     server standby ${PG_STANDBY_ADDR}:${PG_STANDBY_DB_PORT} check port ${PG_STANDBY_PATRONI_PORT}
-    server primary ${PG_PRIMARY_ADDR}:${PG_PRIMARY_DB_PORT} check port ${PG_PRIMARY_PATRONI_PORT} backup
+    server primary ${PG_PRIMARY_ADDR}:${PG_PRIMARY_DB_PORT} check port ${PG_PRIMARY_PATRONI_PORT}

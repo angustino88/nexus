@@ -11,8 +11,7 @@ This directory contains two deployment patterns:
 The single-machine simulation is not a replacement for separate failure domains. A
 machine failure takes down all of its containers.
 
-The Compose files no longer hard-code `container_name`, so you can launch more
-than one cluster on the same Docker host by using a different Compose project
+You can launch more than one cluster on the same Docker host by using a different Compose project
 name and a different env file for each cluster (for example
 `.env.primary-a` and `.env.primary-b`, each with its own `COMPOSE_PROJECT`).
 
@@ -92,13 +91,13 @@ Useful but optional:
 
 Use `docker-compose.monitoring.yml` on a fourth host, or on a management host
 that can reach the three HA hosts. It does not run PostgreSQL or etcd.
-First set real private IP addresses or DNS names in
-`monitoring.env.example`:
+Set real private IP addresses in `.env.monitoring`, and copy the etcd client
+certificate to this host ([monitoring guide](../docs/operations/monitoring.md)):
 
 ```bash
 cp deploy/monitoring.env.example .env.monitoring
-# Edit .env.monitoring: PRIMARY_HOST, STANDBY_HOST, WITNESS_HOST,
-# PATRONI_RESTAPI_USERNAME, PATRONI_RESTAPI_PASSWORD, and GRAFANA_ADMIN_PASSWORD
+# Edit .env.monitoring: HOST_BIND_ADDRESS, PRIMARY_HOST, STANDBY_HOST,
+# WITNESS_HOST and GRAFANA_ADMIN_PASSWORD
 scripts/check-env.sh .env.monitoring docker-compose.monitoring.yml
 docker compose --env-file .env.monitoring \
    -f docker-compose.monitoring.yml up -d
@@ -111,7 +110,7 @@ can display data.
 Allow only the monitoring host to reach these private endpoints:
 
 - Database hosts: TCP `8008` (Patroni), `7000` (HAProxy metrics), `9187`
-   (PostgreSQL exporter), and `9127` (PgBouncer exporter)
+   (PostgreSQL exporter), `9127` (PgBouncer exporter), and `2381` (etcd metrics)
 - Witness host: TCP `2381` (etcd metrics)
 
 Verify from the monitoring host:
@@ -170,24 +169,41 @@ ports `5500`/`5501` and PgBouncer on `6543`.
    and `standby.env.example` to `.env.standby` on the initial Standby host,
    then replace
    addresses (the "THIS HOST" section, plus matching `ETCD_INITIAL_CLUSTER`,
-   `PATRONI_ETCD_HOSTS` and `PG_*_ADDR` values on every host) and all
+   `DCS_HOSTS` and `PG_*_ADDR` values on every host) and all
    passwords. Check each file with
    `scripts/check-env.sh .env.primary docker-compose.database-host.yml`
    (or `.env.standby`). The member certificate
    SANs must match those advertised names/IPs.
 4. Copy `witness.env.example` to `.env.witness` on the witness.
-5. Allow TCP 2379 and 2380 only between the three etcd hosts on private
+5. Generate the etcd certificates **once**, on one machine, with the real
+   addresses. Without them nothing starts:
+
+   ```bash
+   bash scripts/gen-etcd-certs.sh \
+     etcd-primary=10.0.0.11 etcd-standby=10.0.0.12 etcd-witness=10.0.0.13
+   ```
+
+   Copy to the same paths on each host, over SSH, only what it needs:
+
+   | Host | Directories |
+   | --- | --- |
+   | Primary | `tls/etcd/etcd-primary/`, `tls/etcd/patroni/` |
+   | Standby | `tls/etcd/etcd-standby/`, `tls/etcd/patroni/` |
+   | Witness | `tls/etcd/etcd-witness/` |
+   | Monitoring | `tls/etcd/prometheus/`, `tls/etcd/ca/ca.crt` |
+
+   Keep `tls/etcd/ca/ca.key` off all of them. On both database hosts, also create
+   the bind-mounted files: `mkdir -p backup pgbackrest/ssh && touch pgbackrest/known_hosts`.
+6. Allow TCP 2379 and 2380 only between the three etcd hosts on private
    interfaces; allow TCP 5432 and 8008 between database hosts only. Never set
-   `HOST_BIND_ADDRESS=0.0.0.0` for this deployment. Check for legacy etcd v2
-   clients before applying the supplied `--enable-v2=false` setting to an
-   existing cluster.
-6. Start the witness:
+   `HOST_BIND_ADDRESS=0.0.0.0` for this deployment.
+7. Start the witness:
 
    ```bash
    docker compose --env-file .env.witness -f docker-compose.witness.yml up -d
    ```
 
-7. Start the HA overlay on both PostgreSQL members. Start the host using
+8. Start the HA overlay on both PostgreSQL members. Start the host using
    `primary.env.example` first so it initializes the initial Primary; then start
    the host using `standby.env.example` so it joins as the Standby:
 
@@ -198,13 +214,13 @@ ports `5500`/`5501` and PgBouncer on `6543`.
    docker compose --env-file .env.standby -f docker-compose.database-host.yml up -d --build
    ```
 
-8. Check the cluster from either database host (on the Standby host use `.env.standby` instead of `.env.primary`.):
+9. Check the cluster from either database host (on the Standby host use `.env.standby` instead of `.env.primary`.):
 
    ```bash
     docker compose --env-file .env.primary -f docker-compose.database-host.yml \
        exec postgres patronictl -c /tmp/patroni.yml list
     docker compose --env-file .env.primary -f docker-compose.database-host.yml \
-      exec etcd env ETCDCTL_API=3 ETCDCTL_CACERT=/etc/etcd/tls/ca.crt ETCDCTL_CERT=/etc/etcd/tls/server.crt ETCDCTL_KEY=/etc/etcd/tls/server.key etcdctl --endpoints=https://10.0.0.11:2379,https://10.0.0.12:2379,https://10.0.0.13:2379 endpoint health
+      exec etcd etcdctl --cacert=/etc/etcd/tls/ca.crt --cert=/etc/etcd/tls/server.crt --key=/etc/etcd/tls/server.key --endpoints=https://10.0.0.11:2379,https://10.0.0.12:2379,https://10.0.0.13:2379 endpoint health
    ```
 
 Do not reuse an existing single-member etcd data directory when creating this

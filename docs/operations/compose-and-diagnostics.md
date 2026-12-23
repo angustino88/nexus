@@ -17,8 +17,8 @@ scripts/check-env.sh .env.single-node   docker-compose.single-node.yml
 # Development lab: scripts/dev-setup.sh creates and checks .env.single-node for you
 scripts/check-env.sh .env.single-node   docker-compose.single-node-no-haproxy.yml
 scripts/check-env.sh .env.two-member-ha docker-compose.two-member-ha.yml
-scripts/check-env.sh .env               docker-compose.database-host.yml   # Primary / Standby
-scripts/check-env.sh .env               docker-compose.witness.yml         # Witness
+scripts/check-env.sh .env.primary       docker-compose.database-host.yml   # .env.standby on the Standby
+scripts/check-env.sh .env.witness       docker-compose.witness.yml
 scripts/check-env.sh .env.monitoring    docker-compose.monitoring.yml
 scripts/check-env.sh .env.load-balancer docker-compose.load-balancer.yml
 ```
@@ -92,6 +92,7 @@ Supported modes are:
 | Mode | Compose file | Services checked |
 | --- | --- | --- |
 | `root` | `docker-compose.single-node.yml` | Single-node lab |
+| `direct` | `docker-compose.single-node-no-haproxy.yml` | Single node without HAProxy |
 | `ha` | `docker-compose.database-host.yml` | Database host, HAProxy, and PgBouncer |
 | `witness` | `docker-compose.witness.yml` | Witness etcd |
 | `monitoring` | `docker-compose.monitoring.yml` | Prometheus and Grafana |

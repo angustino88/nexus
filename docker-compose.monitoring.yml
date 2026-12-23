@@ -14,15 +14,20 @@ services:
     image: prom/prometheus:v3.14.0
     restart: unless-stopped
     logging: *default-logging
+    # Root only to read the 0600 etcd client key bind-mounted from the host.
+    user: "0:0"
     extra_hosts:
       - "primary-host:${PRIMARY_HOST:?Set PRIMARY_HOST}"
       - "standby-host:${STANDBY_HOST:?Set STANDBY_HOST}"
       - "witness-host:${WITNESS_HOST:?Set WITNESS_HOST}"
+      # Names in the etcd member certificates (scripts/gen-etcd-certs.sh), so the
+      # TLS check passes without repeating each address in the certificate.
+      - "etcd-primary:${PRIMARY_HOST}"
+      - "etcd-standby:${STANDBY_HOST}"
+      - "etcd-witness:${WITNESS_HOST}"
     environment:
       PRIMARY_POSTGRES_EXPORTER_PORT: ${PRIMARY_POSTGRES_EXPORTER_PORT:-9187}
       STANDBY_POSTGRES_EXPORTER_PORT: ${STANDBY_POSTGRES_EXPORTER_PORT:-9187}
-      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
-      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
     ports:
       - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PROMETHEUS_PORT:-9090}:9090"
     volumes:
@@ -39,8 +44,6 @@ services:
         sed
         -e "s/__PRIMARY_POSTGRES_EXPORTER_PORT__/$${PRIMARY_POSTGRES_EXPORTER_PORT}/g"
         -e "s/__STANDBY_POSTGRES_EXPORTER_PORT__/$${STANDBY_POSTGRES_EXPORTER_PORT}/g"
-        -e "s|__PATRONI_RESTAPI_USERNAME__|$${PATRONI_RESTAPI_USERNAME}|g"
-        -e "s|__PATRONI_RESTAPI_PASSWORD__|$${PATRONI_RESTAPI_PASSWORD}|g"
         /etc/prometheus/prometheus.template.yml > /tmp/prometheus.yml
         && install -d -o 65534 -g 65534 -m 0700 /tmp/etcd-tls /tmp/etcd-ca
         && install -o 65534 -g 65534 -m 0600 /run/etcd-tls-source/client.key /tmp/etcd-tls/client.key

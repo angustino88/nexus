@@ -21,7 +21,6 @@ x-etcd-env: &etcd-env
   ETCD_LISTEN_METRICS_URLS: https://0.0.0.0:2381
   ETCD_LISTEN_PEER_URLS: https://0.0.0.0:2380
   ETCD_ENABLE_GRPC_GATEWAY: "true"
-  ETCD_ENABLE_V2: "false"
   ETCD_INITIAL_CLUSTER: etcd-primary=https://${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2380,etcd-standby=https://${ETCD_STANDBY_ADDRESS:-etcd-standby}:2380,etcd-witness=https://${ETCD_WITNESS_ADDRESS:-etcd-witness}:2380
   ETCD_INITIAL_CLUSTER_STATE: new
   ETCD_INITIAL_CLUSTER_TOKEN: pg-nexus-two-member-ha
@@ -42,7 +41,7 @@ x-etcd-env: &etcd-env
   no_proxy: "localhost,127.0.0.1,etcd-primary,etcd-standby,etcd-witness"
 
 x-etcd: &etcd
-  image: quay.io/coreos/etcd:v3.5.15
+  image: quay.io/coreos/etcd:v3.5.37
   restart: unless-stopped
   logging: *default-logging
   cap_drop: [ALL]
@@ -84,9 +83,14 @@ x-postgres-env: &postgres-env
   PATRONI_REPLICATION_PASSWORD: ${REPLICATOR_PASSWORD:?Set REPLICATOR_PASSWORD}
   POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-1GB}
   POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-3GB}
-  DCS_TYPE: etcd
+  POSTGRES_MAX_CONNECTIONS: ${POSTGRES_MAX_CONNECTIONS:-150}
+  POSTGRES_WORK_MEM: ${POSTGRES_WORK_MEM:-8MB}
+  POSTGRES_MAINTENANCE_WORK_MEM: ${POSTGRES_MAINTENANCE_WORK_MEM:-256MB}
+  POSTGRES_MAX_WAL_SIZE: ${POSTGRES_MAX_WAL_SIZE:-4GB}
+  DCS_TYPE: etcd3
   DCS_HOSTS: ${ETCD_PRIMARY_ADDRESS:-etcd-primary}:2379,${ETCD_STANDBY_ADDRESS:-etcd-standby}:2379,${ETCD_WITNESS_ADDRESS:-etcd-witness}:2379
   PATRONI_NOFAILOVER: ${PATRONI_NOFAILOVER:-false}
+  PG_ARCHIVE_MODE: ${PG_ARCHIVE_MODE:-on}
   PGBACKREST_STANZA: ${PGBACKREST_STANZA:-main}
   PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
   PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER:-}
@@ -196,8 +200,7 @@ services:
       PATRONI_NAME: postgres-standby
       PATRONI_CONNECT_ADDRESS: postgres-standby
     volumes:
-      # Volume name kept as-is so existing standby data is not orphaned.
-      - two_member_ha_postgres_standby_v4:/var/lib/postgresql
+      - two_member_ha_postgres_standby:/var/lib/postgresql
       - ./backup:/var/lib/pgbackrest
       - ./pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
       - ./pgbackrest/known_hosts:/etc/ssh/ssh_known_hosts:ro
@@ -213,7 +216,7 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${HAPROXY_MEM_LIMIT:-256m}
-    cpus: ${HAPROXY_CPU_LIMIT:-0.5}
+    cpus: ${HAPROXY_CPU_LIMIT:-1}
     depends_on:
       - postgres-primary
       - postgres-standby
@@ -246,7 +249,7 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${PGBOUNCER_MEM_LIMIT:-256m}
-    cpus: ${PGBOUNCER_CPU_LIMIT:-0.5}
+    cpus: ${PGBOUNCER_CPU_LIMIT:-1}
     depends_on:
       - haproxy
     environment:
@@ -316,8 +319,6 @@ services:
     environment:
       NO_PROXY: "localhost,127.0.0.1,prometheus,postgres-primary-exporter,postgres-standby-exporter,pgbouncer-exporter,postgres-primary,postgres-standby,haproxy,pgbouncer"
       no_proxy: "localhost,127.0.0.1,prometheus,postgres-primary-exporter,postgres-standby-exporter,pgbouncer-exporter,postgres-primary,postgres-standby,haproxy,pgbouncer"
-      PATRONI_RESTAPI_USERNAME: ${PATRONI_RESTAPI_USERNAME:?Set PATRONI_RESTAPI_USERNAME}
-      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD:?Set PATRONI_RESTAPI_PASSWORD}
     ports:
       - "${HOST_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-9091}:9090"
     volumes:
@@ -351,6 +352,6 @@ volumes:
   two_member_ha_etcd_standby:
   two_member_ha_etcd_witness:
   two_member_ha_postgres_primary:
-  two_member_ha_postgres_standby_v4:
+  two_member_ha_postgres_standby:
   two_member_ha_prometheus_data:
   two_member_ha_grafana_data:

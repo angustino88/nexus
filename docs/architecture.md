@@ -108,10 +108,10 @@ separate `witness`, `backup-node`, and `monitor-node` locations.
 
 | Service | Image | Role |
 |---------|-------|------|
-| `etcd` | `quay.io/coreos/etcd:v3.5.15` | Distributed configuration store for Patroni leader election |
+| `etcd` | `quay.io/coreos/etcd:v3.5.37` | Distributed configuration store for Patroni leader election |
 | `postgres` | Custom (Patroni + PG18 + pgBackRest) | Patroni-managed PostgreSQL member |
 | `postgres-replica` | Same image (profile: `replica`) | Second Patroni member — streaming replica or promoted leader |
-| `haproxy` | `haproxy:2.9-alpine` | TCP proxy with Patroni REST health checks for write/read routing |
+| `haproxy` | `haproxy:3.2-alpine` | TCP proxy with Patroni REST health checks for write/read routing |
 | `pgbouncer` | Custom (Alpine + PgBouncer) | Transaction-mode connection pooler |
 | `postgres-exporter` | `prometheuscommunity/postgres-exporter:v0.20.1` | PostgreSQL metrics for Prometheus |
 | `postgres-replica-exporter` | Same (profile: `replica`) | Replica instance metrics |
@@ -126,7 +126,7 @@ separate `witness`, `backup-node`, and `monitor-node` locations.
 Patroni runs inside each PostgreSQL container and manages the cluster lifecycle:
 
 1. **Leader election**: Patroni members compete for a leader key in etcd. The winner becomes the primary; all others become streaming replicas.
-2. **Health monitoring**: Each member maintains a heartbeat with etcd every `loop_wait` (5s). If the leader misses its heartbeat for `ttl` (20s), the lease expires.
+2. **Health monitoring**: Each member maintains a heartbeat with etcd every `loop_wait` (4s). If the leader misses its heartbeat for `ttl` (20s), the lease expires.
 3. **Automatic promotion**: When the leader lease expires, the healthiest replica acquires the key and is promoted to primary.
 4. **Fencing**: `pg_rewind` prevents a stale former leader from diverging. When the old primary restarts, Patroni rewinds it and reattaches it as a replica.
 5. **Configuration management**: PostgreSQL parameters, HBA rules, and DCS settings are stored in etcd and applied cluster-wide — no per-node configuration drift.
@@ -136,10 +136,10 @@ Patroni runs inside each PostgreSQL container and manages the cluster lifecycle:
 | Parameter | Value | Effect |
 |-----------|-------|--------|
 | `ttl` | 20s | Leader lease duration |
-| `loop_wait` | 5s | Health check interval |
-| `retry_timeout` | 10s | DCS operation retry window |
-| `maximum_lag_on_failover` | 1 MB | Maximum replica lag allowed for promotion |
-| `master_start_timeout` | 300s | Grace period for leader to start before failover |
+| `loop_wait` | 4s | Health check interval |
+| `retry_timeout` | 8s | DCS operation retry window. `loop_wait + 2 x retry_timeout` must not exceed `ttl` |
+| `maximum_lag_on_failover` | 32 MB | Maximum replica lag allowed for promotion |
+| `primary_start_timeout` | 300s | Grace period for leader to start before failover |
 | `use_pg_rewind` | true | Automatic timeline divergence repair |
 | `use_slots` | true | Replication slots for WAL retention |
 
@@ -153,12 +153,12 @@ HAProxy provides automatic traffic routing without any application-level changes
 - Routes to the current Patroni Primary; the other host becomes active after promotion
 
 **Read backend** (port 5433 internal, exposed as `HAPROXY_READ_PORT`):
-- Checks `GET /health` on Patroni REST API
-- Round-robin across all healthy nodes (primary + replicas)
-- Ideal for reporting, analytics, and read-heavy workloads
+- Checks `GET /replica` on Patroni REST API
+- Round-robin across the streaming replicas; falls back to the leader when none is available
+- For reporting and analytics that tolerate replica lag
 
 **Operational features:**
-- `nbthread 4` — multi-threaded for higher throughput
+- `on-marked-down shutdown-sessions` — closes sessions to a member that stops being leader, so clients reconnect to the new one instead of hanging
 - TCP keepalive (`clitcpka`, `srvtcpka`) — detect dead connections
 - 30-minute client/server timeouts — support long-running queries
 - Docker DNS resolver — handles container recreation without restart
@@ -171,7 +171,6 @@ PgBouncer sits in front of HAProxy and provides connection pooling:
 
 - **Transaction mode**: Connections are returned to the pool after each transaction, allowing 1 000 client connections to be served by 25 backend connections.
 - **Reserve pool**: 5 extra connections activate when the main pool is exhausted (3s timeout).
-- **DNS caching**: `dns_max_ttl: 15s` ensures failover DNS changes propagate quickly.
 - **TCP keepalive**: 30s idle detection for dead backends.
 - **Application tracking**: `application_name_add_host` appends client IP to `application_name` in `pg_stat_activity`.
 
@@ -213,16 +212,16 @@ lag and read-after-write inconsistency.
 
 ```
 T+0s    Leader crashes / network partition
-T+5s    Patroni loop detects missed heartbeat
 T+20s   etcd lease expires (ttl=20s)
 T+20s   Healthiest replica acquires leader key
 T+21s   Replica promoted to primary
-T+23s   HAProxy health check detects new /primary → 200
-T+23s   PgBouncer traffic rerouted to new primary
-T+25s   Old primary restarts → pg_rewind → rejoins as replica
+T+23s   HAProxy sees /primary → 200 on the new leader and routes to it
+T+25s   PgBouncer has reconnected; writes work again
+Later   Old primary restarts → pg_rewind → rejoins as replica
 ```
 
-This sequence is illustrative; actual failover time depends on Patroni,
+In a test on one machine with the two-member stack, writes resumed after 21 to
+27 seconds. The sequence is illustrative; actual failover time depends on Patroni,
 etcd, PostgreSQL promotion, HAProxy health checks, network conditions, and
 application reconnect behavior. It must be measured during failure testing.
 
@@ -262,10 +261,10 @@ postgres (superuser)
 
 ### Credential Management
 
-- All passwords injected via environment variables from `.env`
-- `Runtime environment files are git-ignored; deployment templates under `deploy/` contain placeholders only
+- All passwords injected via environment variables from the `.env.<name>` file
+- Runtime environment files are git-ignored; deployment templates under `deploy/` contain placeholders only
 - PgBouncer generates `userlist.txt` at container start from env vars
-- Patroni templates credentials into its YAML at startup (never persisted in images)
+- Patroni receives credentials through environment variables (never in its YAML or in images)
 - `REVOKE CREATE ON SCHEMA public FROM PUBLIC` applied at bootstrap
 
 ## Backup & Disaster Recovery
@@ -315,72 +314,11 @@ HAProxy    ──→ /metrics (stats)    ─┘
 | `auto_explain` | `log_min_duration: 3000ms` | Automatic EXPLAIN for slow queries |
 | `pg_buffercache` | — | Buffer pool inspection |
 
-### Logging
-
-| Parameter | Value | Purpose |
-|-----------|-------|---------|
-| `log_min_duration_statement` | 500ms | Log slow queries |
-| `log_checkpoints` | on | Checkpoint performance tracking |
-| `log_lock_waits` | on | Lock contention visibility |
-| `log_temp_files` | 0 | Log all temp file usage |
-| `log_autovacuum_min_duration` | 250ms | Autovacuum performance tracking |
-| `track_io_timing` | on | I/O latency in EXPLAIN ANALYZE |
-| `track_functions` | all | Function call statistics |
-| `track_activity_query_size` | 4096 | Full query text in pg_stat_activity |
-
 ## PostgreSQL Tuning
 
-### Memory
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `shared_buffers` | 1 GB | ~25% of container memory limit |
-| `effective_cache_size` | 3 GB | ~75% of container memory limit |
-| `work_mem` | 8 MB | Per-sort/hash operation memory |
-| `maintenance_work_mem` | 256 MB | VACUUM, CREATE INDEX, ALTER TABLE |
-| `huge_pages` | try | Use transparent huge pages if available |
-
-### WAL & Checkpoints
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `wal_compression` | zstd | Reduce WAL I/O and network bandwidth |
-| `checkpoint_timeout` | 15 min | Less frequent, larger checkpoints |
-| `checkpoint_completion_target` | 0.9 | Spread checkpoint I/O evenly |
-| `min_wal_size` | 512 MB | Preallocated WAL space |
-| `max_wal_size` | 4 GB | Maximum WAL between checkpoints |
-
-### Parallelism & Planner
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `max_parallel_workers` | 8 | Total parallel worker processes |
-| `max_parallel_workers_per_gather` | 4 | Per-query parallel workers |
-| `max_parallel_maintenance_workers` | 2 | Parallel CREATE INDEX, VACUUM |
-| `effective_io_concurrency` | 200 | SSD-optimized I/O scheduling |
-| `random_page_cost` | 1.1 | SSD-optimized cost model |
-| `default_statistics_target` | 500 | More accurate planner statistics |
-| `jit` | on | JIT compilation for complex queries |
-
-### Autovacuum
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `autovacuum_max_workers` | 4 | More aggressive dead-tuple cleanup |
-| `autovacuum_vacuum_scale_factor` | 0.05 | Vacuum after 5% row changes (default 20%) |
-| `autovacuum_analyze_scale_factor` | 0.02 | Analyze after 2% row changes (default 10%) |
-| `autovacuum_vacuum_cost_delay` | 2ms | Minimal delay between vacuum I/O pages |
-
-### Safety Timeouts
-
-| Parameter | Value | Purpose |
-|-----------|-------|---------|
-| `idle_in_transaction_session_timeout` | 5 min | Kill abandoned open transactions |
-| `statement_timeout` | 10 min | Prevent runaway queries |
-| `lock_timeout` | 30s | Fail fast on lock contention |
-| `tcp_keepalives_idle` | 60s | Detect dead TCP connections |
-| `tcp_keepalives_interval` | 10s | Keepalive probe interval |
-| `tcp_keepalives_count` | 6 | Probes before connection is dropped |
+All values, the reasons for them and the host sizing table are in
+[standard-setup.md](standard-setup.md). They come from `patroni/patroni.yml`,
+are stored in etcd, and apply to every member.
 
 ## Resource Governance
 
@@ -388,7 +326,7 @@ HAProxy    ──→ /metrics (stats)    ─┘
 |---------|-------------|-----------|------------------|
 | `postgres` | 4 GB | 2 cores | `POSTGRES_MEM_LIMIT` / `POSTGRES_CPU_LIMIT` |
 | `postgres-replica` | 4 GB | 2 cores | Same variables |
-| `postgres` (shm) | 256 MB | — | `shm_size` in Compose |
+| `postgres` (shm) | 1 GB | — | `shm_size` in Compose |
 
 ## Network Topology
 
@@ -400,7 +338,7 @@ PostgreSQL, Patroni, etcd, HAProxy, and the backup repository.
 
 | Service | Internal Ports | External Ports |
 |---------|---------------|----------------|
-| etcd | 2379, 2380 | — (internal only) |
+| etcd | 2379, 2380, 2381 | Internal only on one host; published on `HOST_BIND_ADDRESS` in the multi-host stacks |
 | postgres | 5432, 8008 | `POSTGRES_PORT` (5432 in the single-node example) |
 | postgres-replica | 5432, 8008 | `POSTGRES_REPLICA_PORT` (5434) |
 | haproxy | 5432, 5433, 7000 | `HAPROXY_WRITE_PORT` (5000), `HAPROXY_READ_PORT` (5001), `HAPROXY_STATS_PORT` (7000) |
@@ -416,6 +354,6 @@ PostgreSQL, Patroni, etcd, HAProxy, and the backup repository.
 2. **Two PostgreSQL members**: The design has only one Standby. After promotion, there is no additional database replica until the failed host returns.
 3. **Remote backup required**: Store the pgBackRest repository outside both database hosts. A repository on either database host does not protect against host loss.
 4. **Proxy endpoint required**: HAProxy and PgBouncer must run on both database hosts behind a VIP, DNS failover mechanism, or external load balancer.
-5. **No TLS**: Internal communication between services uses plaintext TCP. Add TLS for traffic crossing untrusted or shared networks.
+5. **No TLS for database traffic**: etcd uses mutual TLS, but PostgreSQL, PgBouncer, HAProxy and Patroni REST use plaintext TCP. Add TLS for traffic crossing untrusted or shared networks.
 6. **Synchronous replication disabled**: `synchronous_mode: false` means the replica may lag behind the primary and recent committed transactions may be lost after a primary failure. Enable synchronous replication only after evaluating write-latency and availability requirements.
 7. **Connection recovery required**: Existing database connections can break during failover. Applications must implement connection retry and transaction retry where safe.

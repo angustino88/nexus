@@ -20,9 +20,9 @@ any host with Docker Engine and Docker Compose v2.
 | Single-node lab | `docker-compose.single-node.yml` | `.env.single-node` from `deploy/single-node.env.example` |
 | Single-node without HAProxy | `docker-compose.single-node-no-haproxy.yml` | `.env.single-node` from `deploy/single-node.env.example` (lab or production) |
 | Local two-member HA test | `docker-compose.two-member-ha.yml` | `.env.two-member-ha` from `deploy/two-member-ha.env.example` |
-| HA database host | `docker-compose.database-host.yml` | `.env` from the matching Primary or Standby example |
-| Witness | `docker-compose.witness.yml` | `.env` from `deploy/witness.env.example` |
-| Central monitoring | `docker-compose.monitoring.yml` | `.env` from `deploy/monitoring.env.example` |
+| HA database host | `docker-compose.database-host.yml` | `.env.primary` / `.env.standby` from the matching example |
+| Witness | `docker-compose.witness.yml` | `.env.witness` from `deploy/witness.env.example` |
+| Central monitoring | `docker-compose.monitoring.yml` | `.env.monitoring` from `deploy/monitoring.env.example` |
 
 Validate a selected configuration:
 

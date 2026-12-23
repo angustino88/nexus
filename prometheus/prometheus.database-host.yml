@@ -29,9 +29,6 @@ scrape_configs:
   - job_name: patroni
     metrics_path: /metrics
     scheme: http
-    basic_auth:
-      username: ${PATRONI_RESTAPI_USERNAME}
-      password: ${PATRONI_RESTAPI_PASSWORD}
     static_configs:
       - targets:
           - primary-host:8008
@@ -55,9 +52,10 @@ scrape_configs:
       ca_file: /tmp/etcd-ca/ca.crt
       cert_file: /tmp/etcd-tls/client.crt
       key_file: /tmp/etcd-tls/client.key
-      server_name: witness-host
     static_configs:
-      - targets: ["witness-host:2381"]
+      - targets:
+          - etcd-primary:2381
+          - etcd-standby:2381
+          - etcd-witness:2381
         labels:
           cluster: pg-nexus
-          role: witness

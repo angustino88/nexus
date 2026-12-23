@@ -70,10 +70,6 @@ Generate on the host itself, so ownership and modes are Linux ones:
 ```bash
 bash scripts/gen-etcd-certs.sh etcd
 
-# etcd runs as root with cap_drop: [ALL], so it cannot read a 0600 key owned
-# by another user. Give the server key to root.
-sudo chown 0:0 tls/etcd/etcd/server.key
-
 ls -ln tls/etcd/*/
 openssl x509 -enddate -noout -in tls/etcd/etcd/server.crt   # valid 825 days
 ```
@@ -124,13 +120,7 @@ before the first start. Keep
 all pairs, below PostgreSQL `max_connections` (150) minus superuser,
 replication and exporter connections.
 
-Sizing examples:
-
-| Host RAM | `POSTGRES_MEM_LIMIT` | `POSTGRES_SHARED_BUFFERS` | `POSTGRES_EFFECTIVE_CACHE_SIZE` |
-| --- | --- | --- | --- |
-| 8 GB | `4g` | `1GB` | `3GB` |
-| 16 GB | `10g` | `2560MB` | `7680MB` |
-| 32 GB | `22g` | `5632MB` | `16GB` |
+Sizing examples: [host sizing table](../standard-setup.md#host-sizing-envsingle-node).
 
 Passwords may contain any character except `$`, which Compose treats as
 variable syntax. Hex passwords avoid the question.
@@ -298,38 +288,20 @@ $C up -d --build --remove-orphans
 ```
 
 Patroni copies the `bootstrap.dcs` section of `patroni/patroni.yml` into etcd
-only when it creates the cluster. Later changes to that section do not reach
-a running cluster. Apply them with `patronictl edit-config`. For example, a
-cluster created before `failsafe_mode` and weekday log rotation were added:
+only when it creates the cluster. Apply later changes to it with:
 
 ```bash
-$C exec postgres patronictl -c /tmp/patroni.yml edit-config --force \
-  -s failsafe_mode=true \
-  -s postgresql.parameters.log_filename=postgresql-%a.log \
-  -s postgresql.parameters.log_truncate_on_rotation=on
+$C exec postgres bash /scripts/apply-dcs-config.sh           # show differences
+$C exec postgres bash /scripts/apply-dcs-config.sh --apply   # apply them
 ```
 
-A cluster created before the PostgreSQL 18 tuning (UTC time zone, I/O
-prefetch, autovacuum throughput, replication-slot disk guard). None needs a
-restart. PgBouncer keeps the server parameters it saw first, so restart it
-afterwards so that clients see `TimeZone=UTC`:
-
-```bash
-$C exec postgres patronictl -c /tmp/patroni.yml edit-config --force \
-  -s postgresql.parameters.timezone=UTC \
-  -s postgresql.parameters.log_timezone=UTC \
-  -s postgresql.parameters.maintenance_io_concurrency=200 \
-  -s postgresql.parameters.autovacuum_vacuum_cost_limit=2000 \
-  -s postgresql.parameters.max_slot_wal_keep_size=16GB
-$C restart pgbouncer
-$C exec postgres psql -U postgres -Atc "select name, setting, pending_restart from pg_settings where name in ('TimeZone','max_slot_wal_keep_size')"
-```
+After a change to `timezone`, restart PgBouncer (`$C restart pgbouncer`): it keeps
+the server parameters it saw first.
 
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 | --- | --- |
-| etcd restarts, `open /etc/etcd/tls/server.key: permission denied` | Key not owned by root. Run `sudo chown 0:0 tls/etcd/etcd/server.key` |
 | `postgres` exits with `Missing etcd TLS file` | Step 2 not done, or empty directories created by an earlier `up`. Remove them and regenerate |
 | PgBouncer exits with `permission denied` on the entrypoint | An old compose file bind-mounts `docker-entrypoint.sh` with mode 0644. Use the current file and rebuild |
 | `cannot assign requested address` | `HOST_BIND_ADDRESS` is not on a local interface (step 4) |

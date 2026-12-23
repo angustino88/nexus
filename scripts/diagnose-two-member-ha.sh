@@ -87,13 +87,13 @@ section "Compose status"
 
 section "etcd quorum"
 for service in etcd-primary etcd-standby etcd-witness; do
-  result=$(exec_service "$service" \
-    env ETCDCTL_API=3 ETCDCTL_ENDPOINTS="https://${service}:2379" \
-      ETCDCTL_CACERT=/etc/etcd/tls/ca.crt \
-      ETCDCTL_CERT=/etc/etcd/tls/server.crt \
-      ETCDCTL_KEY=/etc/etcd/tls/server.key \
-      /usr/local/bin/etcdctl endpoint health 2>&1 || true)
-  if printf '%s' "$result" | grep -q 'is healthy'; then
+  # The etcd image is distroless (no env, no shell): pass etcdctl flags.
+  result=$(exec_service "$service" /usr/local/bin/etcdctl \
+    --endpoints="https://${service}:2379" \
+    --cacert=/etc/etcd/tls/ca.crt --cert=/etc/etcd/tls/server.crt \
+    --key=/etc/etcd/tls/server.key --command-timeout=5s \
+    endpoint health 2>&1 || true)
+  if [[ "$result" == *'is healthy'* ]]; then
     pass "$service endpoint is healthy"
   else
     fail "$service endpoint is unhealthy: $result"
@@ -104,14 +104,14 @@ section "Patroni cluster"
 patroni=$(exec_service postgres-standby \
   /usr/local/bin/patronictl -c /tmp/patroni.yml list 2>&1 || true)
 printf '%s\n' "$patroni"
-if printf '%s' "$patroni" | grep -Eq 'Leader.*running|Leader.*primary'; then
+if grep -Eq 'Leader.*running|Leader.*primary' <<< "$patroni"; then
   pass "Patroni has a running Leader"
 else
   fail "Patroni has no running Leader"
 fi
-if printf '%s' "$patroni" | grep -q 'Replica.*streaming'; then
+if [[ "$patroni" == *'Replica'*'streaming'* ]]; then
   pass "Patroni has a streaming Replica"
-elif printf '%s' "$patroni" | grep -q 'Replica'; then
+elif [[ "$patroni" == *'Replica'* ]]; then
   warn "Patroni has a Replica, but it is not streaming"
 else
   warn "Patroni Replica is not currently present"
@@ -120,7 +120,7 @@ fi
 section "PostgreSQL members"
 for service in postgres-standby postgres-primary; do
   ready=$(exec_service "$service" /usr/bin/pg_isready -U postgres -d postgres 2>&1 || true)
-  if printf '%s' "$ready" | grep -q 'accepting connections'; then
+  if [[ "$ready" == *'accepting connections'* ]]; then
     pass "$service accepts PostgreSQL connections"
   else
     fail "$service is not ready: $ready"
@@ -128,7 +128,7 @@ for service in postgres-standby postgres-primary; do
 
   state=$(psql_node "$service" -c \
     "select current_database() || '|recovery=' || pg_is_in_recovery();" 2>&1 || true)
-  if printf '%s' "$state" | grep -q '^postgres|recovery='; then
+  if [[ "$state" == 'postgres|recovery='* ]]; then
     printf '  %s state: %s\n' "$service" "$state"
   else
     fail "$service SQL role check failed: $state"
@@ -152,7 +152,7 @@ for service in postgres-primary postgres-standby; do
   printf '%s: %s\n' "$service" "$result"
   replication="${replication}${result}\n"
 done
-if printf '%b' "$replication" | grep -q 'state=streaming'; then
+if [[ "$replication" == *'state=streaming'* ]]; then
   pass "Leader reports a streaming Replica"
 else
   warn "Leader does not report an active streaming Replica"
@@ -162,7 +162,7 @@ section "HAProxy and PgBouncer paths"
 for port in 5432 5433; do
   result=$(exec_service postgres-standby \
     /usr/bin/pg_isready -h haproxy -p "$port" -U postgres -d postgres 2>&1 || true)
-  if printf '%s' "$result" | grep -q 'accepting connections'; then
+  if [[ "$result" == *'accepting connections'* ]]; then
     pass "HAProxy Docker port $port accepts connections"
   else
     fail "HAProxy Docker port $port is unavailable: $result"
@@ -171,7 +171,7 @@ done
 
 result=$(exec_service postgres-standby \
   /usr/bin/pg_isready -h pgbouncer -p 6432 -U postgres -d postgres 2>&1 || true)
-if printf '%s' "$result" | grep -q 'accepting connections'; then
+if [[ "$result" == *'accepting connections'* ]]; then
   pass "PgBouncer Docker port 6432 accepts connections"
 else
   fail "PgBouncer Docker port 6432 is unavailable: $result"
@@ -192,8 +192,9 @@ for url in \
   fi
 done
 
-if curl --noproxy '*' -fsS --max-time 5 \
-  "http://127.0.0.1:${prometheus_port}/api/v1/query?query=pg_up" | grep -q '"1"'; then
+pg_up=$(curl --noproxy '*' -fsS --max-time 5 \
+  "http://127.0.0.1:${prometheus_port}/api/v1/query?query=pg_up" || true)
+if [[ "$pg_up" == *'"1"'* ]]; then
   pass "Prometheus has healthy PostgreSQL exporter metrics"
 else
   fail "Prometheus has no healthy pg_up metric"

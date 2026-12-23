@@ -24,7 +24,7 @@ services:
     security_opt:
       - no-new-privileges:true
     mem_limit: ${LOAD_BALANCER_MEM_LIMIT:-256m}
-    cpus: ${LOAD_BALANCER_CPU_LIMIT:-0.5}
+    cpus: ${LOAD_BALANCER_CPU_LIMIT:-1}
     environment:
       PRIMARY_PGBOUNCER_ADDR: ${PRIMARY_PGBOUNCER_ADDR:?Set PRIMARY_PGBOUNCER_ADDR}
       PRIMARY_PGBOUNCER_PORT: ${PRIMARY_PGBOUNCER_PORT:-6432}

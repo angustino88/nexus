@@ -65,11 +65,9 @@ docker compose --env-file .env.primary -f docker-compose.database-host.yml \
   exec postgres \
   /usr/local/bin/patronictl -c /tmp/patroni.yml list
 docker compose --env-file .env.primary -f docker-compose.database-host.yml \
-  exec etcd \
-  env ETCDCTL_API=3 ETCDCTL_CACERT=/etc/etcd/tls/ca.crt \
-    ETCDCTL_CERT=/etc/etcd/tls/server.crt \
-    ETCDCTL_KEY=/etc/etcd/tls/server.key \
-    etcdctl endpoint health --endpoints=https://127.0.0.1:2379
+  exec etcd etcdctl --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/etcd/tls/ca.crt --cert=/etc/etcd/tls/server.crt \
+  --key=/etc/etcd/tls/server.key endpoint health
 ```
 
 Apply a default-deny host firewall and allow only these flows:
@@ -79,7 +77,7 @@ Apply a default-deny host firewall and allow only these flows:
 | Primary and Standby | TCP 2379, 2380 | Primary, Standby, Witness private addresses | etcd client and peer traffic |
 | Primary and Standby | TCP 5432, 8008 | Primary and Standby private addresses | PostgreSQL replication and Patroni health checks |
 | Primary and Standby | TCP 5000, 5001, 6432 | Application subnets or the client load balancer | HAProxy writes, HAProxy reads, PgBouncer |
-| Primary and Standby | TCP 7000, 9187, 9127 | Monitoring host only | HAProxy and exporter metrics |
+| Primary and Standby | TCP 7000, 8008, 9187, 9127, 2381 | Monitoring host only | HAProxy, Patroni, exporter and etcd metrics |
 | Witness | TCP 2379, 2380 | Primary, Standby, Witness private addresses | etcd client and peer traffic |
 | Witness | TCP 2381 | Monitoring host only | etcd metrics |
 | Monitoring | TCP 9090, 3000 | Administrative subnet only | Prometheus and Grafana |
@@ -89,8 +87,7 @@ Port publication uses `HOST_BIND_ADDRESS`, which must be the stable private
 address on each host. Never use `0.0.0.0` for etcd, Patroni, HAProxy stats, or
 exporter management endpoints. The host/cloud firewall must additionally
 allowlist 2379/2380 only from the three etcd member addresses. The etcd v2 API
-is disabled by the supplied profiles; check for legacy v2 consumers before
-recreating an existing cluster with this setting. Configure etcd cluster peer
+is disabled. Configure etcd cluster peer
 URLs as HTTPS, use SANs matching the advertised private IP/DNS names, and
 install per-member certificates before starting or recreating any member.
 

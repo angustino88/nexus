@@ -83,7 +83,7 @@ if [ "$mode" = --reset ]; then
   else
     echo "  (no volumes found for this project)"
   fi
-  echo "There is no backup. To keep a copy first, see "pg_dump" in README.md (Single-Node Lab Quick Start)."
+  echo "There is no backup. To keep a copy first, see pg_dump in README.md (Single-Node Lab Quick Start)."
 
   if [ -n "${CONFIRM_RESET:-}" ]; then
     answer=$CONFIRM_RESET          # non-interactive use: CONFIRM_RESET=<project>

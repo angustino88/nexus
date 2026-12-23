@@ -19,7 +19,6 @@ etcd TLS must exist before the first start:
 
 ```bash
 bash scripts/gen-etcd-certs.sh etcd
-sudo chown 0:0 tls/etcd/etcd/server.key        # Linux hosts only
 ```
 
 ```bash

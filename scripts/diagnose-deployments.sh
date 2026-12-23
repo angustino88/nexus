@@ -40,11 +40,6 @@ if [ -z "$ENV_FILE" ]; then
       fi;;
   esac
 fi
-if [ -z "$ENV_FILE" ] && [ -f "$ROOT_DIR/.env" ]; then
-  # Older layout: a bare .env on each host. Rename it to .env.<template-name>.
-  echo "Using legacy $ROOT_DIR/.env; rename it to .env.<template-name> (see deploy/README.md)" >&2
-  ENV_FILE="$ROOT_DIR/.env"
-fi
 
 COMPOSE=(docker compose)
 if [ -n "$COMPOSE_PROJECT" ]; then
@@ -69,7 +64,7 @@ check_service() {
   container=$("${COMPOSE[@]}" ps -q "$service" 2>/dev/null || true)
   if [ -z "$container" ]; then
     fail "$service is not running"
-  elif docker inspect -f '{{.State.Status}}' "$container" 2>/dev/null | grep -qx running; then
+  elif [ "$(docker inspect -f '{{.State.Status}}' "$container" 2>/dev/null)" = running ]; then
     pass "$service is running"
   else
     fail "$service is not running"
@@ -104,16 +99,23 @@ check_ready() {
   local label="$1" service="$2" host="$3" port="$4"
   local result
   result=$(exec_service "$service" pg_isready -h "$host" -p "$port" -U postgres -d postgres 2>&1 || true)
-  if printf '%s' "$result" | grep -q 'accepting connections'; then pass "$label accepts connections"; else fail "$label unavailable: $result"; fi
+  if [[ "$result" == *'accepting connections'* ]]; then pass "$label accepts connections"; else fail "$label unavailable: $result"; fi
+}
+
+# Published host:port of a service. Production ports are bound to
+# HOST_BIND_ADDRESS, not to loopback, so use the address Compose reports.
+published_address() {
+  local address
+  address=$("${COMPOSE[@]}" port "$1" "$2" 2>/dev/null | head -n 1)
+  printf '%s' "${address/#0.0.0.0:/127.0.0.1:}"
 }
 
 check_published_port() {
   local label="$1" service="$2" container_port="$3"
-  local published_port
-  published_port=$(${COMPOSE[@]} port "$service" "$container_port" 2>/dev/null | awk -F: 'NR == 1 {print $NF}')
-  if [ -n "$published_port" ] && (exec 3<>"/dev/tcp/127.0.0.1/$published_port") 2>/dev/null; then
-    exec 3>&-
-    pass "$label is listening on port $published_port"
+  local address
+  address=$(published_address "$service" "$container_port")
+  if [ -n "$address" ] && (exec 3<>"/dev/tcp/${address%:*}/${address##*:}") 2>/dev/null; then
+    pass "$label is listening on $address"
   else
     fail "$label is unavailable on the published port"
   fi
@@ -121,10 +123,10 @@ check_published_port() {
 
 check_published_http() {
   local label="$1" service="$2" container_port="$3" path="$4"
-  local published_port
-  published_port=$(${COMPOSE[@]} port "$service" "$container_port" 2>/dev/null | awk -F: 'NR == 1 {print $NF}')
-  if [ -n "$published_port" ] && curl --noproxy '*' -fsS --max-time 5 "http://127.0.0.1:$published_port$path" >/dev/null 2>&1; then
-    pass "$label is available on port $published_port"
+  local address
+  address=$(published_address "$service" "$container_port")
+  if [ -n "$address" ] && curl --noproxy '*' -fsS --max-time 5 "http://$address$path" >/dev/null 2>&1; then
+    pass "$label is available on $address"
   else
     fail "$label is unavailable on the published port"
   fi
@@ -169,14 +171,14 @@ case "$MODE" in
     check_ready 'PgBouncer' postgres pgbouncer 6432
     ;;
   ha)
-    check_etcd 'etcd' "https://${ETCD_ADVERTISE_ADDR}:2379"
+    check_etcd 'etcd' https://127.0.0.1:2379
     check_ready 'PostgreSQL' postgres postgres 5432
     check_published_port 'HAProxy write path' haproxy 5432
     check_published_port 'HAProxy read path' haproxy 5433
     check_published_port 'PgBouncer' pgbouncer 6432
     ;;
   witness)
-    check_etcd 'Witness etcd' "https://${ETCD_ADVERTISE_ADDR}:2379"
+    check_etcd 'Witness etcd' https://127.0.0.1:2379
     ;;
   monitoring)
     check_published_http 'Prometheus' prometheus 9090 /-/ready

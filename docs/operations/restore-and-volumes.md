@@ -41,18 +41,84 @@ docker compose --env-file .env.two-member-ha \
   -c "select count(*) from app.<table>;"
 ```
 
-## pgBackRest
+## Restore a Backup
+
+This rolls the **whole cluster** back to a point in time, or rebuilds it after
+total loss. If one replica is broken and the leader is healthy, use
+[`patronictl reinit`](cluster-operations.md) instead.
+
+`scripts/restore.sh` restores one stopped member: it overwrites the data
+directory, replays WAL to the target, promotes to a new timeline and stops, so
+Patroni can take over. The commands use the two-member stack. On the other
+stacks the services are `postgres` and `etcd`.
 
 ```bash
-docker compose --env-file .env.two-member-ha \
-  -f docker-compose.two-member-ha.yml exec <leader-service> \
-  pgbackrest --stanza=main info
+C="docker compose --env-file .env.two-member-ha -f docker-compose.two-member-ha.yml"
 ```
 
-A physical restore replaces PostgreSQL data files. Stop the affected member,
-verify the backup and WAL repository, and restore only that member. Do not run
-`pgbackrest restore` over a live data directory. Afterward start the member and
-run the appropriate diagnostic script.
+1. List the backups. Any time from the end of the oldest backup that still has
+   its WAL can be a target; WAL is kept for the last two full backups.
+
+   ```bash
+   $C exec --user postgres postgres-primary bash /scripts/pgbr.sh --stanza=main info
+   ```
+
+2. Stop the applications, then the replica, then the leader. On separate hosts,
+   stop `postgres` on every host. Leave etcd running. Do not delete the
+   replica's volume: until step 6 it still holds the data from before the
+   restore.
+
+   ```bash
+   $C stop postgres-standby
+   $C stop postgres-primary
+   ```
+
+3. Restore one member. The UTC offset is required.
+
+   ```bash
+   $C run --rm --no-deps --entrypoint bash postgres-primary \
+     /scripts/restore.sh "2026-01-31 14:05:00+00"     # or: latest
+   ```
+
+   Continue only after `[restore] Done`. If the restore failed on an empty
+   volume, starting the member would create a new, empty cluster.
+
+4. Clear the old cluster state. Without this, Patroni compares the restored
+   member with the position of the old leader and can refuse to promote it.
+
+   ```bash
+   $C exec etcd-primary etcdctl --endpoints=https://127.0.0.1:2379 \
+     --cacert=/etc/etcd/tls/ca.crt --cert=/etc/etcd/tls/server.crt \
+     --key=/etc/etcd/tls/server.key del --prefix /service/pg-nexus/
+   ```
+
+5. Start the restored member alone, and check the data.
+
+   ```bash
+   $C up -d --no-deps --wait postgres-primary
+   $C exec postgres-primary patronictl -c /tmp/patroni.yml list    # must be Leader
+   ```
+
+6. When the data is right, rebuild the replica. This erases its old copy.
+
+   ```bash
+   $C up -d --no-deps postgres-standby
+   $C exec postgres-primary patronictl -c /tmp/patroni.yml \
+     reinit pg-nexus postgres-standby --force --wait
+   ```
+
+7. Take a new full backup and run the diagnostics.
+
+   ```bash
+   $C exec --user postgres postgres-primary bash /scripts/backup.sh full
+   ./scripts/diagnose-two-member-ha.sh
+   ```
+
+**After total loss** (all database volumes gone), do step 3 with `latest`. If
+etcd survived on other hosts, do step 4 too. Then start everything with
+`$C up -d`; the replica copies itself from the restored leader. You need the
+backup on another host, plus safe copies of the env file and
+`pgbackrest/ssh`; see [pgBackRest over SSH](pgbackrest-ssh-setup.md).
 
 ## Remove Only a Local Two-Member HA Database Volume
 
@@ -88,4 +154,4 @@ docker compose --env-file .env.monitoring -f docker-compose.monitoring.yml down 
 
 Run the command only on the host and mode whose data should be erased. Review
 volume names first with `docker volume ls`. Never use `docker volume prune` on
- a shared Docker engine without reviewing every dangling volume.
+a shared Docker engine without reviewing every dangling volume.

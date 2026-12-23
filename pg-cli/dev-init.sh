@@ -8,8 +8,8 @@ HOST_PORT="${DEV_PG_LOCAL_PORT:-5433}"
 DEV_PG_ROLE="${DEV_PG_ROLE:-postgres}"
 DEV_PG_ROLE_PASSWORD="${DEV_PG_ROLE_PASSWORD:-devpass}"
 PGDATA="${DEV_PG_DATA_DIR:-/var/lib/postgresql/18/docker}"
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-PROJECT_DIR=$(CDPATH= cd -- "${SCRIPT_DIR}/.." && pwd)
+SCRIPT_DIR=$(CDPATH="" cd -- "$(dirname -- "$0")" && pwd)
+PROJECT_DIR=$(CDPATH="" cd -- "${SCRIPT_DIR}/.." && pwd)
 PGBR_CONFIG="${PGBR_CONFIG:-${PROJECT_DIR}/pgbackrest/pgbackrest.conf}"
 PGBR_KNOWN_HOSTS="${PGBR_KNOWN_HOSTS:-${PROJECT_DIR}/pgbackrest/known_hosts}"
 PGBR_SSH_DIR="${PGBR_SSH_DIR:-${PROJECT_DIR}/pgbackrest/ssh}"

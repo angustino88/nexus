@@ -17,7 +17,7 @@ pgbackrest_data/
 *.crt
 tls/etcd/ca/
 tls/etcd/*/server.key
-pgbackrest/ssh/id_ed25519
+pgbackrest/ssh/
 pgbackrest/known_hosts
 
 .DS_Store

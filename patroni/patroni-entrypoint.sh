@@ -3,9 +3,10 @@ set -euo pipefail
 
 : "${PATRONI_NAME:?PATRONI_NAME is required}"
 : "${PATRONI_CONNECT_ADDRESS:?PATRONI_CONNECT_ADDRESS is required}"
-: "${DCS_HOSTS:=${PATRONI_ETCD_HOSTS:-}}"   # PATRONI_ETCD_HOSTS: legacy name
+# Not named PATRONI_*: Patroni reads such variables itself and would add a second
+# DCS section next to the one in the YAML.
 : "${DCS_HOSTS:?DCS_HOSTS is required (etcd host:port list)}"
-: "${DCS_TYPE:=${PATRONI_DCS:-etcd3}}"       # PATRONI_DCS: legacy name
+: "${DCS_TYPE:=etcd3}"
 : "${PATRONI_NOFAILOVER:?PATRONI_NOFAILOVER is required}"
 : "${PATRONI_RESTAPI_USERNAME:=}"
 : "${PATRONI_RESTAPI_PASSWORD:=}"
@@ -13,6 +14,10 @@ set -euo pipefail
 : "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
 : "${POSTGRES_SHARED_BUFFERS:=1GB}"
 : "${POSTGRES_EFFECTIVE_CACHE_SIZE:=3GB}"
+: "${POSTGRES_MAX_CONNECTIONS:=150}"
+: "${POSTGRES_WORK_MEM:=8MB}"
+: "${POSTGRES_MAINTENANCE_WORK_MEM:=256MB}"
+: "${POSTGRES_MAX_WAL_SIZE:=4GB}"
 : "${POSTGRES_CLIENT_CIDR:=172.16.0.0/12}"
 : "${POSTGRES_DOCKER_CIDR:=172.16.0.0/12}"
 : "${PGBACKREST_STANZA:?PGBACKREST_STANZA is required}"
@@ -33,11 +38,15 @@ rm -f /tmp/patroni.yml
 sed \
   -e "s|__PATRONI_NAME__|${PATRONI_NAME}|g" \
   -e "s|__PATRONI_CONNECT_ADDRESS__|${PATRONI_CONNECT_ADDRESS}|g" \
-  -e "s|__PATRONI_DCS__|${DCS_TYPE}|g" \
-  -e "s|__PATRONI_ETCD_HOSTS__|${DCS_HOSTS}|g" \
+  -e "s|__DCS_TYPE__|${DCS_TYPE}|g" \
+  -e "s|__DCS_HOSTS__|${DCS_HOSTS}|g" \
   -e "s|__PATRONI_NOFAILOVER__|${PATRONI_NOFAILOVER}|g" \
   -e "s|__POSTGRES_SHARED_BUFFERS__|${POSTGRES_SHARED_BUFFERS}|g" \
   -e "s|__POSTGRES_EFFECTIVE_CACHE_SIZE__|${POSTGRES_EFFECTIVE_CACHE_SIZE}|g" \
+  -e "s|__POSTGRES_MAX_CONNECTIONS__|${POSTGRES_MAX_CONNECTIONS}|g" \
+  -e "s|__POSTGRES_WORK_MEM__|${POSTGRES_WORK_MEM}|g" \
+  -e "s|__POSTGRES_MAINTENANCE_WORK_MEM__|${POSTGRES_MAINTENANCE_WORK_MEM}|g" \
+  -e "s|__POSTGRES_MAX_WAL_SIZE__|${POSTGRES_MAX_WAL_SIZE}|g" \
   -e "s|__POSTGRES_CLIENT_CIDR__|${POSTGRES_CLIENT_CIDR}|g" \
   -e "s|__POSTGRES_DOCKER_CIDR__|${POSTGRES_DOCKER_CIDR}|g" \
   -e "s|__PGBACKREST_STANZA__|${PGBACKREST_STANZA}|g" \
@@ -124,13 +133,5 @@ host replication replicator 127.0.0.1/32 scram-sha-256\
 host replication replicator ::1/128 scram-sha-256' \
     /var/lib/postgresql/18/docker/pg_hba.conf
 fi
-
-# Patroni also reads PATRONI_* environment variables, which is why the compose
-# files pass DCS_TYPE/DCS_HOSTS instead. If a legacy PATRONI_ETCD_HOSTS is set,
-# drop it here. PATRONI_ETCD_HOSTS would
-# create an extra "etcd" (v2, plain http) DCS section next to etcd3/https from
-# the YAML, so Patroni would talk HTTP to the TLS-only etcd. It was only needed
-# for templating above.
-unset PATRONI_ETCD_HOSTS PATRONI_DCS
 
 exec gosu postgres patroni /tmp/patroni.yml "$@"

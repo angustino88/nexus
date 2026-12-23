@@ -25,21 +25,23 @@ docker compose --env-file .env.monitoring \
 ./scripts/diagnose-deployments.sh monitoring
 ```
 
-The monitoring host must reach database-host endpoints for Patroni, HAProxy,
-PostgreSQL exporters, PgBouncer exporters, and Witness etcd metrics. The
-Patroni metrics endpoint now requires the `PATRONI_RESTAPI_USERNAME` and
-`PATRONI_RESTAPI_PASSWORD` set on the database hosts and monitoring host.
-The etcd scrape uses a dedicated mTLS client certificate. Distribute the
-`tls/etcd/prometheus` bundle to the monitoring deployment and mount the CA
-certificate at the configured path. Set `WITNESS_HOST` to a name/IP present in
-the witness member certificate SAN. The CA private key must remain offline.
-Check configured `PRIMARY_HOST`, `STANDBY_HOST`, and `WITNESS_HOST` before
-starting.
+The monitoring host must reach Patroni (8008), HAProxy (7000), the exporters
+(9187, 9127) and etcd metrics (2381) on both database hosts, and etcd metrics
+(2381) on the Witness. `PRIMARY_HOST`, `STANDBY_HOST` and `WITNESS_HOST` must be IP
+addresses. Patroni serves `/metrics` without a password, so no credentials are
+needed here.
+
+The etcd scrape uses a client certificate. Copy `tls/etcd/prometheus/` and
+`tls/etcd/ca/ca.crt` to the same paths on the monitoring host; never copy
+`tls/etcd/ca/ca.key`. Prometheus connects to the names `etcd-primary`,
+`etcd-standby` and `etcd-witness`, which every certificate from
+`scripts/gen-etcd-certs.sh` contains.
 
 ## Logs and Targets
 
 ```bash
-docker compose -f docker-compose.monitoring.yml logs --tail 100 prometheus grafana
+docker compose --env-file .env.monitoring \
+  -f docker-compose.monitoring.yml logs --tail 100 prometheus grafana
 docker compose --env-file .env.monitoring \
   -f docker-compose.monitoring.yml exec prometheus \
   wget -qO- http://localhost:9090/api/v1/targets
@@ -74,7 +76,8 @@ curl --noproxy '*' --fail \
 
 The rules cover PostgreSQL availability, Patroni leadership, etcd leadership,
 HAProxy backends, replication lag, connection pressure, PgBouncer availability
-and waiters, and cache hit ratio. Prometheus currently records alert state only;
+and waiters, cache hit ratio, WAL archiving failures, idle replication slots,
+multiple leaders, and pending restarts. Prometheus currently records alert state only;
 Alertmanager must be deployed before notifications reach an on-call receiver.
 
 An alert expression that returns no series cannot fire. After deployment,

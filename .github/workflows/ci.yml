@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: pg-cli/go.mod
+          cache-dependency-path: pg-cli/go.sum
+      - run: scripts/lint.sh
+
+  # Starts a real cluster from the images in this repository. Static checks
+  # cannot tell whether the members form a cluster.
+  cluster:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the two-member HA stack
+        run: scripts/dev-setup.sh two-member-ha
+      - name: Diagnose
+        run: |
+          sleep 30   # first Prometheus scrapes
+          scripts/diagnose-two-member-ha.sh
+      - name: Logs
+        if: failure()
+        run: docker compose --env-file .env.two-member-ha -f docker-compose.two-member-ha.yml logs --tail 80
