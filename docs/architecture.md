@@ -220,7 +220,7 @@ T+25s   PgBouncer has reconnected; writes work again
 Later   Old primary restarts → pg_rewind → rejoins as replica
 ```
 
-In a test on one machine with the two-member stack, writes resumed after 23 to
+In a test on one machine with the two-member stack, writes resumed after 21 to
 27 seconds. The sequence is illustrative; actual failover time depends on Patroni,
 etcd, PostgreSQL promotion, HAProxy health checks, network conditions, and
 application reconnect behavior. It must be measured during failure testing.

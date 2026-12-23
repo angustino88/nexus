@@ -44,7 +44,7 @@ Automatic failover needs no command. When the leader disappears:
 3. PgBouncer reconnects. Clients see an error and must retry.
 4. The old leader rejoins as a replica, using `pg_rewind` if needed.
 
-Measured on the two-member lab: writes resume 23 to 27 seconds after the leader
+Measured on the two-member lab: writes resume 21 to 27 seconds after the leader
 hangs or its host is killed. In-flight transactions fail, so applications must
 retry connections, and transactions that are safe to repeat.
 
@@ -101,8 +101,8 @@ by itself; see
 [automatic schedule](pgbackrest-ssh-setup.md#automatic-schedule-on-the-database-host).
 Retention is in `pgbackrest/pgbackrest.conf`: 4 full and 14 differential backups.
 
-A backup you have never restored is not a backup: test a restore regularly with
-the [restore runbook](restore-and-volumes.md).
+A backup you have never restored is not a backup. Test `scripts/restore.sh` with
+the [restore runbook](restore-and-volumes.md), regularly.
 
 ## Logs
 
