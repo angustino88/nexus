@@ -88,13 +88,22 @@ shows rule evaluation errors in `/api/v1/rules` and its container logs.
 
 Grafana automatically provisions:
 
-- `pg-nexus Overview`
-- `pg-nexus Patroni & Replication`
+- `pg-nexus Overview`: start here. Primary, firing alerts, replication lag,
+  connection use, queued clients and WAL archiving, then workload, connection
+  pools and storage. The `Database` filter applies to the charts below the
+  health section.
+- `pg-nexus Patroni & Replication`: member roles over time, failovers, etcd
+  quorum, replication lag, WAL retained by slots, HAProxy routing and etcd disk
+  latency.
 
-The second dashboard shows Patroni leader and replica counts, etcd leader
-status, replication lag, WAL throughput, HAProxy backend state, and backend
-connections. No manual dashboard import is needed. When a panel has no data,
-run its PromQL expression in Prometheus and inspect the matching scrape target.
+Purple vertical lines mark failovers, within about a minute. Hover the `i` icon
+of a panel for what it means and which alert uses the same limit. No manual
+import is needed. When a panel has no data, run its PromQL expression in
+Prometheus and inspect the matching scrape target.
+
+Some values are normal for a deployment without that component:
+`WAL archiving: Not in use` with `PG_ARCHIVE_MODE=off`, `Write route: No HAProxy`
+without HAProxy, and `Replicas: 0` for a single node without the replica profile.
 
 After changing a dashboard file, wait up to 30 seconds for provisioning or
 restart Grafana:

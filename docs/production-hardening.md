@@ -168,9 +168,10 @@ returns no series.
 
 Grafana provisions both dashboards automatically:
 
-- `pg-nexus Overview`: PostgreSQL health, performance, and PgBouncer pools
-- `pg-nexus Patroni & Replication`: leader/replica state, etcd leadership,
-  replication lag, WAL throughput, and HAProxy backend health
+- `pg-nexus Overview`: firing alerts, service availability, workload, connection
+  pools, and storage
+- `pg-nexus Patroni & Replication`: member roles, failovers, etcd quorum,
+  replication lag, retained WAL, and HAProxy routing
 
 The file provider scans `grafana/dashboards` every 30 seconds. No manual import
 is required. Dashboard panels depend on the exact metric names exposed by the
