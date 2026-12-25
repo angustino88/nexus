@@ -37,6 +37,13 @@ jobs:
         run: |
           sleep 30   # first Prometheus scrapes
           scripts/diagnose-two-member-ha.sh
+      - name: Check dashboards and alerts against live metrics
+        run: |
+          # PgBouncer has no statistics for a database before its first query.
+          docker compose --env-file .env.two-member-ha -f docker-compose.two-member-ha.yml \
+            exec -T postgres-primary bash -c \
+            'PGPASSWORD=$POSTGRES_PASSWORD psql -h pgbouncer -p 6432 -U postgres -d "$POSTGRES_DB" -Atc "select 1"'
+          scripts/check-dashboards.py
       - name: Logs
         if: failure()
         run: docker compose --env-file .env.two-member-ha -f docker-compose.two-member-ha.yml logs --tail 80
