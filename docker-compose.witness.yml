@@ -72,5 +72,25 @@ services:
       retries: 6
       start_period: 30s
 
+  # CPU, memory and disk of the host. Reads the host's root file system.
+  node-exporter:
+    image: quay.io/prometheus/node-exporter:v1.13.1
+    restart: unless-stopped
+    logging: *default-logging
+    command:
+      - --path.rootfs=/host
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.diskstats
+      - --collector.filesystem
+      - --collector.meminfo
+      # Boot partitions and snaps are full by design; the /etc files are Docker mounts.
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|boot|snap|etc/(hostname|hosts|resolv.conf))($$|/)
+      - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|erofs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|pstore|rpc_pipefs|securityfs|squashfs|sysfs|tmpfs|tracefs)$$
+    ports:
+      - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${NODE_EXPORTER_PORT:-9100}:9100"
+    volumes:
+      - /:/host:ro
+
 volumes:
   etcd_witness_data:

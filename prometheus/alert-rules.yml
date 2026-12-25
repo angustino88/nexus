@@ -63,6 +63,18 @@ groups:
           summary: "HAProxy write backend has no active servers"
           description: "HAProxy has marked all backend servers DOWN in pg_write_back for 2+ minutes. Writes are unavailable."
 
+      - alert: HostDiskFull
+        # node_filesystem_readonly is useless here: node-exporter sees every file
+        # system through its own read-only mount.
+        expr: node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.05
+        for: 5m
+        labels:
+          severity: critical
+          component: host
+        annotations:
+          summary: "{{ $labels.instance }} has less than 5% disk space left on {{ $labels.mountpoint }}"
+          description: "PostgreSQL stops when it cannot write. Free space or extend the disk now. Check pg_wal (failing archiving, inactive replication slots) and Docker images first."
+
   - name: pg-nexus-warning
     interval: 30s
     rules:
@@ -136,3 +148,83 @@ groups:
         annotations:
           summary: "PostgreSQL cache hit ratio < 95%"
           description: "Shared buffers may be undersized or queries are scanning cold data. Investigate top pg_stat_statements consumers."
+
+      - alert: HostDiskSpaceLow
+        expr: node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.15
+        for: 15m
+        labels:
+          severity: warning
+          component: host
+        annotations:
+          summary: "{{ $labels.instance }} has less than 15% disk space left on {{ $labels.mountpoint }}"
+          description: "Find what grows: databases, pg_wal, the local backup repository, or Docker images and logs."
+
+      - alert: HostDiskFillsWithinDay
+        # Trend over 6 hours; ignored while more than 40% is free.
+        expr: >-
+          predict_linear(node_filesystem_avail_bytes[6h], 24 * 3600) < 0
+          and node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.40
+         
+        for: 1h
+        labels:
+          severity: warning
+          component: host
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} is full within a day at the current rate"
+          description: "Check pg_wal (failing archiving, inactive replication slots) and recent bulk loads."
+
+      - alert: HostMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 15m
+        labels:
+          severity: warning
+          component: host
+        annotations:
+          summary: "{{ $labels.instance }} has less than 10% memory available"
+          description: "The kernel may kill PostgreSQL. Compare the container memory limits and work_mem with the size of the host."
+
+      - alert: BackupTooOld
+        # Daily backups plus two hours. Quiet where archiving is off (no backups).
+        expr: >-
+          time() - max(pgnexus_backup_last_success_timestamp_seconds) > 26 * 3600
+          and on () max(pgnexus_backup_expected) == 1
+        for: 15m
+        labels:
+          severity: warning
+          component: backup
+        annotations:
+          summary: "The newest successful backup is {{ $value | humanizeDuration }} old"
+          description: "Check the crontab entry of scripts/scheduled-backup.sh and run it by hand to see the error."
+
+      - alert: BackupMissing
+        expr: >-
+          max(pgnexus_backup_repository_up) == 1 and on () max(pgnexus_backup_expected) == 1
+          unless on () max(pgnexus_backup_last_success_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: warning
+          component: backup
+        annotations:
+          summary: "WAL is archived, but the repository holds no successful backup"
+          description: "Archived WAL is useless without a backup to start from. Run scripts/scheduled-backup.sh full."
+
+      - alert: BackupRepositoryUnreachable
+        expr: pgnexus_backup_repository_up == 0 and on (instance) pgnexus_backup_expected == 1
+        for: 30m
+        labels:
+          severity: warning
+          component: backup
+        annotations:
+          summary: "{{ $labels.instance }} cannot read the pgBackRest repository"
+          description: "Backups and WAL archiving from this host probably fail too. The reason is in the logs of the backup-exporter container."
+
+      - alert: MonitoringTargetDown
+        # Without these exporters the disk and backup alerts cannot fire.
+        expr: up{job=~"node|backup"} == 0
+        for: 15m
+        labels:
+          severity: warning
+          component: monitoring
+        annotations:
+          summary: "Prometheus cannot reach {{ $labels.job }} metrics on {{ $labels.instance }}"
+          description: "Disk or backup problems there go unnoticed. Check the container and the firewall."

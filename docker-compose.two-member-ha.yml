@@ -299,6 +299,51 @@ services:
     environment:
       PGBOUNCER_EXPORTER_CONNECTION_STRING: "postgres://pgbouncer_exporter:${PGBOUNCER_EXPORTER_PASSWORD}@pgbouncer:6432/pgbouncer?sslmode=disable"
 
+  # CPU, memory and disk of the host. Reads the host's root file system.
+  node-exporter:
+    image: quay.io/prometheus/node-exporter:v1.13.1
+    restart: unless-stopped
+    logging: *default-logging
+    command:
+      - --path.rootfs=/host
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.diskstats
+      - --collector.filesystem
+      - --collector.meminfo
+      # Boot partitions and snaps are full by design; the /etc files are Docker mounts.
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|boot|snap|etc/(hostname|hosts|resolv.conf))($$|/)
+      - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|erofs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|pstore|rpc_pipefs|securityfs|squashfs|sysfs|tmpfs|tracefs)$$
+    volumes:
+      - /:/host:ro
+
+  # Age of the newest backup, read from the pgBackRest repository itself.
+  backup-exporter:
+    build:
+      context: ./patroni
+      args:
+        PGBACKREST_VERSION: ${PGBACKREST_VERSION:-}
+    restart: unless-stopped
+    init: true
+    logging: *default-logging
+    entrypoint: ["/bin/bash", "/scripts/backup-exporter.sh"]
+    environment:
+      PG_ARCHIVE_MODE: ${PG_ARCHIVE_MODE:-on}
+      PGBACKREST_STANZA: ${PGBACKREST_STANZA:-main}
+      PGBACKREST_REPO1_HOST: ${PGBACKREST_REPO1_HOST:-}
+      PGBACKREST_REPO1_HOST_USER: ${PGBACKREST_REPO1_HOST_USER:-}
+      PGBACKREST_REPO1_PATH: ${PGBACKREST_REPO1_PATH:-}
+      PGBACKREST_REPO1_HOST_PORT: ${PGBACKREST_REPO1_HOST_PORT:-22}
+    # Holds only the staged SSH identity; also hides the image's data volume.
+    tmpfs:
+      - /var/lib/postgresql
+    volumes:
+      - ./backup:/var/lib/pgbackrest:ro
+      - ./pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      - ./pgbackrest/known_hosts:/etc/ssh/ssh_known_hosts:ro
+      - ./pgbackrest/ssh:/run/pgbackrest-ssh-source:ro
+      - ./scripts:/scripts:ro
+
   prometheus:
     image: prom/prometheus:v3.14.0
     restart: unless-stopped
@@ -317,8 +362,8 @@ services:
       - postgres-standby-exporter
       - pgbouncer-exporter
     environment:
-      NO_PROXY: "localhost,127.0.0.1,prometheus,postgres-primary-exporter,postgres-standby-exporter,pgbouncer-exporter,postgres-primary,postgres-standby,haproxy,pgbouncer"
-      no_proxy: "localhost,127.0.0.1,prometheus,postgres-primary-exporter,postgres-standby-exporter,pgbouncer-exporter,postgres-primary,postgres-standby,haproxy,pgbouncer"
+      NO_PROXY: "localhost,127.0.0.1,prometheus,postgres-primary-exporter,postgres-standby-exporter,pgbouncer-exporter,node-exporter,backup-exporter,postgres-primary,postgres-standby,haproxy,pgbouncer"
+      no_proxy: "localhost,127.0.0.1,prometheus,postgres-primary-exporter,postgres-standby-exporter,pgbouncer-exporter,node-exporter,backup-exporter,postgres-primary,postgres-standby,haproxy,pgbouncer"
     ports:
       - "${HOST_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-9091}:9090"
     volumes:

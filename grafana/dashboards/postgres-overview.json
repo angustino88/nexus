@@ -28,7 +28,7 @@
       }
     ]
   },
-  "description": "Is the database healthy, how busy is it, and what is running out: PostgreSQL and PgBouncer.",
+  "description": "Is the database healthy, how busy is it, and what is running out: PostgreSQL, PgBouncer, backups and hosts.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -112,14 +112,11 @@
         "textMode": "name",
         "justifyMode": "auto",
         "orientation": "auto",
-        "wideLayout": true,
-        "text": {
-          "valueSize": 30
-        }
+        "wideLayout": true
       },
       "gridPos": {
         "h": 3,
-        "w": 6,
+        "w": 4,
         "x": 0,
         "y": 0
       }
@@ -127,7 +124,7 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Firing alerts",
+      "title": "Alerts",
       "description": "Alerts from prometheus/alert-rules.yml that are firing now; the table below lists them.",
       "datasource": {
         "type": "prometheus",
@@ -193,90 +190,16 @@
       },
       "gridPos": {
         "h": 3,
-        "w": 3,
-        "x": 6,
+        "w": 2,
+        "x": 4,
         "y": 0
       }
     },
     {
       "id": 3,
       "type": "stat",
-      "title": "Replicas",
-      "description": "Replicas receiving WAL from the primary. 0 means there is no failover target; that is normal only for a single node without the replica profile.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(patroni_postgres_streaming)",
-          "instant": true,
-          "range": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "noValue": "No data",
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "text",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 0
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          },
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "wideLayout": true,
-        "text": {
-          "valueSize": 30
-        }
-      },
-      "gridPos": {
-        "h": 3,
-        "w": 3,
-        "x": 9,
-        "y": 0
-      }
-    },
-    {
-      "id": 4,
-      "type": "stat",
       "title": "Replication lag",
-      "description": "Slowest replica. The PostgresReplicationLagSeconds alert fires above 60 s.",
+      "description": "Slowest replica. The PostgresReplicationLagSeconds alert fires above 60 s. \"No replica\" means there is no failover target; that is normal only for a single node.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -304,7 +227,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "text",
+                "color": "orange",
                 "value": null
               },
               {
@@ -347,12 +270,12 @@
       "gridPos": {
         "h": 3,
         "w": 3,
-        "x": 12,
+        "x": 6,
         "y": 0
       }
     },
     {
-      "id": 5,
+      "id": 4,
       "type": "stat",
       "title": "Connections",
       "description": "Share of max_connections in use on the busiest member. The PostgresConnectionsHigh alert fires above 85 %.",
@@ -426,12 +349,12 @@
       "gridPos": {
         "h": 3,
         "w": 3,
-        "x": 15,
+        "x": 9,
         "y": 0
       }
     },
     {
-      "id": 6,
+      "id": 5,
       "type": "stat",
       "title": "Clients waiting",
       "description": "Clients queued in PgBouncer because every server connection of their pool is busy. Should be 0.",
@@ -504,12 +427,12 @@
       "gridPos": {
         "h": 3,
         "w": 3,
-        "x": 18,
+        "x": 12,
         "y": 0
       }
     },
     {
-      "id": 7,
+      "id": 6,
       "type": "stat",
       "title": "WAL archiving",
       "description": "Archiving on the primary over the last 15 minutes. Without it backups cannot be restored to a recent point in time. \"Not in use\" means nothing has been archived (PG_ARCHIVE_MODE=off).",
@@ -591,12 +514,182 @@
       "gridPos": {
         "h": 3,
         "w": 3,
-        "x": 21,
+        "x": 15,
+        "y": 0
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Last backup",
+      "description": "Age of the newest successful backup in the pgBackRest repository. The BackupTooOld alert fires after 26 hours. \"Not in use\" means PG_ARCHIVE_MODE=off.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "time() - max(pgnexus_backup_last_success_timestamp_seconds) and on() max(pgnexus_backup_expected) == 1 or on() max(pgnexus_backup_expected) - 2",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 93600
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-2": {
+                  "text": "Not in use",
+                  "color": "text",
+                  "index": 0
+                },
+                "-1": {
+                  "text": "NONE",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "text": {
+          "valueSize": 30
+        }
+      },
+      "gridPos": {
+        "h": 3,
+        "w": 3,
+        "x": 18,
         "y": 0
       }
     },
     {
       "id": 8,
+      "type": "stat",
+      "title": "Disk used",
+      "description": "Fullest file system of all hosts. Alerts fire at 85 % and 95 %, and earlier when it fills up quickly. PostgreSQL stops when the disk is full.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(100 * (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes))",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 85
+              },
+              {
+                "color": "red",
+                "value": 95
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "text": {
+          "valueSize": 30
+        }
+      },
+      "gridPos": {
+        "h": 3,
+        "w": 3,
+        "x": 21,
+        "y": 0
+      }
+    },
+    {
+      "id": 9,
       "type": "table",
       "title": "Alert details",
       "description": "What is wrong now, and since when.",
@@ -738,7 +831,7 @@
       }
     },
     {
-      "id": 9,
+      "id": 10,
       "type": "state-timeline",
       "title": "Service availability",
       "description": "Whether each service answered its health check.",
@@ -839,7 +932,7 @@
       }
     },
     {
-      "id": 10,
+      "id": 11,
       "type": "row",
       "title": "Workload",
       "collapsed": false,
@@ -852,7 +945,7 @@
       }
     },
     {
-      "id": 11,
+      "id": 12,
       "type": "timeseries",
       "title": "Transactions per second",
       "description": "Commits and rollbacks per database, all members.",
@@ -947,7 +1040,7 @@
       }
     },
     {
-      "id": 12,
+      "id": 13,
       "type": "timeseries",
       "title": "Average query time",
       "description": "Mean duration of queries sent through PgBouncer.",
@@ -1042,7 +1135,7 @@
       }
     },
     {
-      "id": 13,
+      "id": 14,
       "type": "timeseries",
       "title": "Rollbacks and deadlocks per minute",
       "description": "Rollbacks: transactions that failed or were cancelled. Deadlocks: ended by PostgreSQL. Conflicts: replica queries cancelled by replication.",
@@ -1185,7 +1278,7 @@
       }
     },
     {
-      "id": 14,
+      "id": 15,
       "type": "row",
       "title": "Connections",
       "collapsed": false,
@@ -1198,7 +1291,7 @@
       }
     },
     {
-      "id": 15,
+      "id": 16,
       "type": "timeseries",
       "title": "Primary connections by state",
       "description": "Many \"idle in transaction\" connections hold locks and block vacuum.",
@@ -1341,7 +1434,7 @@
       }
     },
     {
-      "id": 16,
+      "id": 17,
       "type": "timeseries",
       "title": "Pool usage",
       "description": "Busy server connections as a share of the PgBouncer pool size, for the fullest pool of each database. Clients queue at 100 %; the reserve pool can push it higher.",
@@ -1441,7 +1534,7 @@
       }
     },
     {
-      "id": 17,
+      "id": 18,
       "type": "timeseries",
       "title": "Longest wait for a connection",
       "description": "Age of the oldest client request still queued in PgBouncer.",
@@ -1536,7 +1629,7 @@
       }
     },
     {
-      "id": 18,
+      "id": 19,
       "type": "row",
       "title": "Database efficiency and storage",
       "collapsed": false,
@@ -1549,7 +1642,7 @@
       }
     },
     {
-      "id": 19,
+      "id": 20,
       "type": "timeseries",
       "title": "Longest transaction",
       "description": "Oldest open transaction on the primary. Long transactions block vacuum and cause bloat.",
@@ -1644,7 +1737,7 @@
       }
     },
     {
-      "id": 20,
+      "id": 21,
       "type": "timeseries",
       "title": "Cache hit ratio",
       "description": "Reads served from shared buffers. The PostgresCacheHitLow alert fires below 95 %.",
@@ -1740,7 +1833,7 @@
       }
     },
     {
-      "id": 21,
+      "id": 22,
       "type": "timeseries",
       "title": "Temporary files written",
       "description": "Sorts and hashes that did not fit in work_mem and spilled to disk.",
@@ -1835,7 +1928,7 @@
       }
     },
     {
-      "id": 22,
+      "id": 23,
       "type": "timeseries",
       "title": "Database size",
       "description": "Size of one copy of each database.",
@@ -1927,6 +2020,503 @@
         "x": 18,
         "y": 30
       }
+    },
+    {
+      "id": 24,
+      "type": "row",
+      "title": "Hosts",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 38
+      }
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Disk space used",
+      "description": "Per file system. The HostDiskSpaceLow alert fires at 85 %.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "label_replace(100 * (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes), \"member\", \"$1\", \"instance\", \"([^:]+):.*\")",
+          "legendFormat": "{{member}} {{mountpoint}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            },
+            "axisSoftMax": 100
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^postgres$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e8e"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": false
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 39
+      }
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "Memory in use",
+      "description": "Memory that is not available to programs; the file cache counts as available. The HostMemoryLow alert fires at 90 %.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "label_replace(max by (instance) (100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)), \"member\", \"$1\", \"instance\", \"(?:haproxy|pgbouncer-exporter|(.+?)(?:-exporter)?):[0-9]+\")",
+          "legendFormat": "{{member}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            },
+            "axisSoftMax": 100
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/primary|^postgres$|^etcd$|^docker-host$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/standby|replica/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/witness/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": false
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 39
+      }
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "CPU in use",
+      "description": "All cores of the host. Time spent waiting for the disk is not included.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "label_replace(max by (instance) (100 * (1 - avg by (instance) (sum by (instance, cpu) (rate(node_cpu_seconds_total{mode=~\"idle|iowait\"}[$__rate_interval]))))), \"member\", \"$1\", \"instance\", \"(?:haproxy|pgbouncer-exporter|(.+?)(?:-exporter)?):[0-9]+\")",
+          "legendFormat": "{{member}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "axisSoftMax": 100
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/primary|^postgres$|^etcd$|^docker-host$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/standby|replica/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/witness/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": false
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ]
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 39
+      }
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "Disk busy",
+      "description": "Share of time the busiest disk of each host was working. A single disk that stays near 100 % slows queries, WAL and etcd.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "label_replace(max by (instance) (100 * rate(node_disk_io_time_seconds_total[$__rate_interval])), \"member\", \"$1\", \"instance\", \"(?:haproxy|pgbouncer-exporter|(.+?)(?:-exporter)?):[0-9]+\")",
+          "legendFormat": "{{member}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "axisSoftMax": 100
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/primary|^postgres$|^etcd$|^docker-host$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/standby|replica/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/witness/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": false
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ]
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 39
+      }
     }
   ],
   "refresh": "30s",
@@ -1977,5 +2567,5 @@
   "timezone": "browser",
   "title": "pg-nexus Overview",
   "uid": "pg-nexus-overview",
-  "version": 3
+  "version": 4
 }

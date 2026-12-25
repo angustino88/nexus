@@ -28,6 +28,8 @@ services:
     environment:
       PRIMARY_POSTGRES_EXPORTER_PORT: ${PRIMARY_POSTGRES_EXPORTER_PORT:-9187}
       STANDBY_POSTGRES_EXPORTER_PORT: ${STANDBY_POSTGRES_EXPORTER_PORT:-9187}
+      NODE_EXPORTER_PORT: ${NODE_EXPORTER_PORT:-9100}
+      BACKUP_EXPORTER_PORT: ${BACKUP_EXPORTER_PORT:-9854}
     ports:
       - "${HOST_BIND_ADDRESS:?Set HOST_BIND_ADDRESS}:${PROMETHEUS_PORT:-9090}:9090"
     volumes:
@@ -44,6 +46,8 @@ services:
         sed
         -e "s/__PRIMARY_POSTGRES_EXPORTER_PORT__/$${PRIMARY_POSTGRES_EXPORTER_PORT}/g"
         -e "s/__STANDBY_POSTGRES_EXPORTER_PORT__/$${STANDBY_POSTGRES_EXPORTER_PORT}/g"
+        -e "s/__NODE_EXPORTER_PORT__/$${NODE_EXPORTER_PORT}/g"
+        -e "s/__BACKUP_EXPORTER_PORT__/$${BACKUP_EXPORTER_PORT}/g"
         /etc/prometheus/prometheus.template.yml > /tmp/prometheus.yml
         && install -d -o 65534 -g 65534 -m 0700 /tmp/etcd-tls /tmp/etcd-ca
         && install -o 65534 -g 65534 -m 0600 /run/etcd-tls-source/client.key /tmp/etcd-tls/client.key
@@ -68,6 +72,24 @@ services:
       - monitoring_grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  # CPU, memory and disk of the host. Reads the host's root file system.
+  node-exporter:
+    image: quay.io/prometheus/node-exporter:v1.13.1
+    restart: unless-stopped
+    logging: *default-logging
+    command:
+      - --path.rootfs=/host
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.diskstats
+      - --collector.filesystem
+      - --collector.meminfo
+      # Boot partitions and snaps are full by design; the /etc files are Docker mounts.
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|boot|snap|etc/(hostname|hosts|resolv.conf))($$|/)
+      - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|erofs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|pstore|rpc_pipefs|securityfs|squashfs|sysfs|tmpfs|tracefs)$$
+    volumes:
+      - /:/host:ro
 
 volumes:
   monitoring_prometheus_data:

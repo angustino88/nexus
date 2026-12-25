@@ -45,3 +45,13 @@ scrape_configs:
           - etcd-primary:2381
           - etcd-standby:2381
           - etcd-witness:2381
+
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          instance: docker-host:9100
+
+  - job_name: backup
+    static_configs:
+      - targets: ["backup-exporter:9854"]

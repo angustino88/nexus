@@ -116,6 +116,8 @@ separate `witness`, `backup-node`, and `monitor-node` locations.
 | `postgres-exporter` | `prometheuscommunity/postgres-exporter:v0.20.1` | PostgreSQL metrics for Prometheus |
 | `postgres-replica-exporter` | Same (profile: `replica`) | Replica instance metrics |
 | `pgbouncer-exporter` | `quay.io/prometheuscommunity/pgbouncer-exporter:v0.12.1` | PgBouncer pool metrics |
+| `node-exporter` | `quay.io/prometheus/node-exporter:v1.13.1` | CPU, memory and disk of the host |
+| `backup-exporter` | Same image as `postgres` | Age of the newest pgBackRest backup |
 | `prometheus` | `prom/prometheus:v3.14.0` | Metrics scraping and storage |
 | `grafana` | `grafana/grafana:12.3.11` | Dashboards and alerting |
 
@@ -345,6 +347,8 @@ PostgreSQL, Patroni, etcd, HAProxy, and the backup repository.
 | pgbouncer | 6432 | `PGBOUNCER_PORT` (6432) |
 | postgres-exporter | 9187 | — (internal only) |
 | pgbouncer-exporter | 9127 | — (internal only) |
+| node-exporter | 9100 | Internal only on one host; `NODE_EXPORTER_PORT` (9100) in the multi-host stacks |
+| backup-exporter | 9854 | Internal only on one host; `BACKUP_EXPORTER_PORT` (9854) in the multi-host stacks |
 | prometheus | 9090 | `PROMETHEUS_PORT` (9090 monitoring, 9091 two-member HA) |
 | grafana | 3000 | `GRAFANA_PORT` (3000) |
 
