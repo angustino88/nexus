@@ -50,8 +50,9 @@ compose=(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
 say() { printf '[dev-setup:%s] %s\n' "$stack" "$*"; }
 
 # Read a value from the env file (it is not sourced: values are not
-# shell-quoted).
-get() { grep -E "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2-; }
+# shell-quoted). A missing key is empty, not an error: otherwise the failing grep
+# ends the script (set -e, pipefail) without a message.
+get() { { grep -E "^$1=" "$ENV_FILE" || true; } | tail -n 1 | cut -d= -f2-; }
 
 if [ "$mode" = --reset ]; then
   [ -f "$ENV_FILE" ] || { say "$ENV_FILE not found; nothing to reset"; exit 0; }
