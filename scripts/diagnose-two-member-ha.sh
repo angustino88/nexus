@@ -78,7 +78,7 @@ exec_service() {
 section "Docker services"
 for service in \
   etcd-primary etcd-standby etcd-witness \
-  postgres-primary postgres-standby haproxy pgbouncer prometheus grafana; do
+  postgres-primary postgres-standby haproxy pgbouncer node-exporter backup-exporter prometheus grafana; do
   service_running "$service"
 done
 

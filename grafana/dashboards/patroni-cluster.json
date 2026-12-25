@@ -465,7 +465,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "none",
-          "noValue": "No HAProxy",
+          "noValue": "Not in use",
           "color": {
             "mode": "thresholds"
           },
@@ -760,7 +760,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "/primary|^postgres$|^etcd$/"
+              "options": "/primary|^postgres$|^etcd$|^docker-host$/"
             },
             "properties": [
               {
@@ -885,7 +885,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "/primary|^postgres$|^etcd$/"
+              "options": "/primary|^postgres$|^etcd$|^docker-host$/"
             },
             "properties": [
               {
@@ -1105,7 +1105,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "/primary|^postgres$|^etcd$/"
+              "options": "/primary|^postgres$|^etcd$|^docker-host$/"
             },
             "properties": [
               {
@@ -1460,7 +1460,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "/primary|^postgres$|^etcd$/"
+              "options": "/primary|^postgres$|^etcd$|^docker-host$/"
             },
             "properties": [
               {

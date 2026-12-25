@@ -15,6 +15,11 @@ scripts/dev-setup.sh two-member-ha
 scripts/diagnose-two-member-ha.sh        # expect FAIL=0
 ```
 
+For a change to a dashboard, an alert rule or an exporter, run one query through
+PgBouncer and then `scripts/check-dashboards.py` against that stack. A wrong
+metric or label name causes no error: the panel stays empty and the alert never
+fires.
+
 If the change affects failover, stop the leader and check that clients recover
 ([failover test](docs/testing/two-member-ha.md#failover-test)).
 

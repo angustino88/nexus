@@ -147,6 +147,7 @@ Critical alerts:
 - `HAProxyBackendDown`
 - `PatroniMultipleLeaders`
 - `PostgresWalArchivingFailing`
+- `HostDiskFull`
 
 Warning alerts:
 
@@ -157,6 +158,9 @@ Warning alerts:
 - `PostgresCacheHitLow`
 - `PostgresReplicationSlotInactive`
 - `PatroniPendingRestart`
+- `HostDiskSpaceLow`, `HostDiskFillsWithinDay`, `HostMemoryLow`
+- `BackupTooOld`, `BackupMissing`, `BackupRepositoryUnreachable`
+- `MonitoringTargetDown`
 
 Prometheus evaluates and displays these alerts, but no Alertmanager is deployed
 yet. They do not send email, Teams, Slack, PagerDuty, or other notifications
@@ -169,7 +173,7 @@ returns no series.
 Grafana provisions both dashboards automatically:
 
 - `pg-nexus Overview`: firing alerts, service availability, workload, connection
-  pools, and storage
+  pools, storage, backups and hosts
 - `pg-nexus Patroni & Replication`: member roles, failovers, etcd quorum,
   replication lag, retained WAL, and HAProxy routing
 

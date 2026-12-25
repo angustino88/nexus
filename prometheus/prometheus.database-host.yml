@@ -59,3 +59,23 @@ scrape_configs:
           - etcd-witness:2381
         labels:
           cluster: pg-nexus
+
+  - job_name: node
+    static_configs:
+      - targets:
+          - primary-host:__NODE_EXPORTER_PORT__
+          - standby-host:__NODE_EXPORTER_PORT__
+          - witness-host:__NODE_EXPORTER_PORT__
+        labels:
+          cluster: pg-nexus
+      - targets: ["node-exporter:9100"]
+        labels:
+          instance: monitoring-host:9100
+
+  - job_name: backup
+    static_configs:
+      - targets:
+          - primary-host:__BACKUP_EXPORTER_PORT__
+          - standby-host:__BACKUP_EXPORTER_PORT__
+        labels:
+          cluster: pg-nexus

@@ -77,9 +77,9 @@ Apply a default-deny host firewall and allow only these flows:
 | Primary and Standby | TCP 2379, 2380 | Primary, Standby, Witness private addresses | etcd client and peer traffic |
 | Primary and Standby | TCP 5432, 8008 | Primary and Standby private addresses | PostgreSQL replication and Patroni health checks |
 | Primary and Standby | TCP 5000, 5001, 6432 | Application subnets or the client load balancer | HAProxy writes, HAProxy reads, PgBouncer |
-| Primary and Standby | TCP 7000, 8008, 9187, 9127, 2381 | Monitoring host only | HAProxy, Patroni, exporter and etcd metrics |
+| Primary and Standby | TCP 7000, 8008, 9187, 9127, 9100, 9854, 2381 | Monitoring host only | HAProxy, Patroni, exporter, host, backup and etcd metrics |
 | Witness | TCP 2379, 2380 | Primary, Standby, Witness private addresses | etcd client and peer traffic |
-| Witness | TCP 2381 | Monitoring host only | etcd metrics |
+| Witness | TCP 2381, 9100 | Monitoring host only | etcd and host metrics |
 | Monitoring | TCP 9090, 3000 | Administrative subnet only | Prometheus and Grafana |
 | Backup host | TCP 22 | Primary and Standby private addresses | pgBackRest repository SSH |
 

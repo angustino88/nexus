@@ -110,8 +110,9 @@ can display data.
 Allow only the monitoring host to reach these private endpoints:
 
 - Database hosts: TCP `8008` (Patroni), `7000` (HAProxy metrics), `9187`
-   (PostgreSQL exporter), `9127` (PgBouncer exporter), and `2381` (etcd metrics)
-- Witness host: TCP `2381` (etcd metrics)
+   (PostgreSQL exporter), `9127` (PgBouncer exporter), `9100` (host metrics),
+   `9854` (backup age), and `2381` (etcd metrics)
+- Witness host: TCP `2381` (etcd metrics) and `9100` (host metrics)
 
 Verify from the monitoring host:
 
